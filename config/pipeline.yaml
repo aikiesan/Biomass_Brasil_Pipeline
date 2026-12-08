@@ -243,6 +243,10 @@ database:
 # `cutoff`: the date the source was exported (null = not recorded yet; reported as a warning).
 # -----------------------------------------------------------------------------
 plants:
+  # Primary deduplicated facilities layer (essencial-geo, 2,341 rows). When present on disk,
+  # `bbp run plants` uses it as primary and cross-checks against the legacy sources below;
+  # when absent, bbp falls back to the legacy sources.
+  facilities_csv: "data/raw/plants/instalacoes_biomassa_br.csv"
   sources:
     anp_ethanol: {path: "00_Primary_Data_Sources_PILAR2b/14_Processing_Plants/anp/Plantas de etanol.csv",
                   label: "ANP — ethanol plants (Painel Dinâmico)", cutoff: null}
