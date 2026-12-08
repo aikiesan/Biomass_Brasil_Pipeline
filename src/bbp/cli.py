@@ -19,6 +19,7 @@
     bbp --profile paper <command>     merge config/profiles/paper.yaml over pipeline.yaml
     bbp load [--yes] [--dry-run]      load data/processed into PostgreSQL/PostGIS (schema bbp) as a new release
     bbp db-status                     list the releases in the database
+    bbp dump-fixture --out <file.sql> build two synthetic releases and dump deterministic plain SQL for tests
 """
 
 from __future__ import annotations
@@ -140,6 +141,12 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("db-status", help="list releases in the database")
     st.add_argument("--target", choices=["local", "prod", "pilar2b"], default="local")
     st.add_argument("--url")
+    fx = sub.add_parser("dump-fixture", help="build two synthetic releases and dump deterministic plain SQL")
+    fx.add_argument("--out", type=Path, required=True, help="output .sql path (only this path is written)")
+    fx.add_argument("--target", choices=["local", "prod", "pilar2b"], default="local")
+    fx.add_argument("--url", help="libpq URL; overrides --target")
+    fx.add_argument("--schema", default="bbp", help="target schema name in the dumped SQL (default: bbp)")
+    fx.add_argument("--yes", action="store_true", help="required for any database that is not local")
     s = sub.add_parser("second-crop")
     s.add_argument("--years", type=int, nargs="*")
     s.add_argument("--grid-only", action="store_true")
@@ -191,6 +198,17 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             load(cfg, url, label=args.label, keep=args.keep, full_n1=args.full_n1, compact=not args.full,
                  with_geometry=args.with_geometry, simplify=args.simplify, dry_run=args.dry_run)
+            return 0
+        if args.command == "dump-fixture":
+            from bbp.fixture import dump_fixture
+            from bbp.load import describe, is_local, resolve_url
+
+            url = resolve_url(cfg, args.url, args.target)
+            if not args.yes and (args.target == "prod" or not is_local(url)):
+                log.error("Refusing to run dump-fixture against %s without --yes (not local).", describe(url))
+                return 2
+            info = dump_fixture(cfg, args.out, url, schema=args.schema)
+            log.info("Fixture written to %s (%s bytes, %d views)", info["out"], f"{info['bytes']:,}", len(info["views"]))
             return 0
         if args.command == "second-crop":
             _run_stage("second_crop", pipeline.stage_second_crop, cfg, keep_going=True,
