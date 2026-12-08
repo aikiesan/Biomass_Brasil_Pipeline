@@ -25,9 +25,10 @@ TABLES = [
     "municipality_attributes", "crop_area", "agreement_by_scale", "unit_ratios_municipality", "unit_ratios_rgint",
     "unit_ratios_uf", "trend_units", "trend_agreement", "trend_by_magnitude", "landcover_change", "trend_landcover",
     "predictors", "n1_municipal", "source_vs_factor_effect", "rank_shift",
+    "biomass_by_unit", "map_breaks", "source_coverage",
     "sanitation", "sanitation_continuity",
     "h2_mixed_effects", "h2_model_fit", "h2_rf_importance", "h2_moran",
-    "plants", "plants_biomethane_snapshots", "plants_register_match",
+    "plants", "plants_biomethane_snapshots", "plants_register_match", "plants_source_crosscheck",
     "reach_units", "reach_hist", "reach_distance", "reach_competition", "reach_mills", "reach_aggregation_check",
     "reach_scale",
     "demo_typology", "demo_typology_k", "demo_mandate_targets", "demo_mandate_stock",
@@ -88,6 +89,13 @@ def _inputs(cfg: Config) -> list[Path]:
     return [p for p in paths if p.is_file()]
 
 
+def _input_rel_key(path: Path, cfg: Config) -> str:
+    for base in (cfg.raw_root, cfg.repo_root):
+        if path.is_relative_to(base):
+            return str(path.relative_to(base)).replace("\\", "/")
+    return path.name
+
+
 def publish(cfg: Config, ck: CheckLog) -> Path:
     stamp = dt.date.today().isoformat()
     rel = cfg.out("release", f"bbp_v{bbp.__version__}_{stamp}", "x").parent
@@ -126,7 +134,7 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
         "python": platform.python_version(),
         "years": [cfg.years[0], cfg.years[-1]],
         "config": cfg.raw,
-        "inputs": {str(p.relative_to(cfg.raw_root)).replace("\\", "/"): {"bytes": p.stat().st_size, "sha256": sha256(p)}
+        "inputs": {_input_rel_key(p, cfg): {"bytes": p.stat().st_size, "sha256": sha256(p)}
                    for p in _inputs(cfg)},
         "outputs": files,
         "checks": checks,
