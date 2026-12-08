@@ -385,6 +385,10 @@ def test_facilities_csv_mapping_sif_anonymisation_and_checks(tmp_path, monkeypat
     proc = pd.read_parquet(tmp_path / "processed" / "plants.parquet").set_index("plant_id")
     assert pd.isna(proc.loc["slaughterhouse_mapa_sif_9", "name"])
     assert pd.isna(proc.loc["dairy_mapa_sif_10", "name"])
+    # ANEEL distributed generation: holders are often private individuals, so no name either
+    assert pd.isna(proc.loc["biogas_gd_5", "name"])
+    assert proc.loc["biogas_gd_5", "position_precision"] == "municipality"
+    assert proc.loc["biogas_siga_4", "name"] == "UTE Biogas 4"
     assert proc.loc["maize_ethanol_anp_2", "family"] == "corn_ethanol"
     assert proc.loc["maize_ethanol_anp_2", "name"] == "Usina Milho 2"
     assert proc.loc["sugarcane_mill_anp_1", "position_precision"] == "published"

@@ -557,6 +557,11 @@ def _parse_nullable_bool(series: pd.Series) -> pd.Series:
     return pd.Series(vals, index=series.index, dtype="boolean")
 
 
+# Sources whose `name` is blanked on read: MAPA SIF and ANEEL distributed generation (GD), where
+# the registered holder is often a private individual. Decided by Lucas Nakamura, 2026-12-08.
+ANONYMISED_SOURCES = frozenset({"mapa_sif", "aneel_gd"})
+
+
 def read_facilities_csv(path: Path) -> pd.DataFrame:
     """Read the essencial-geo `instalacoes_biomassa_br.csv` into bbp's plants layout.
 
@@ -564,7 +569,9 @@ def read_facilities_csv(path: Path) -> pd.DataFrame:
     - Maps `coord_precision`: `registry` -> `published` (`located='point'`),
       `municipality_centroid` -> `municipality` (`located='municipality'`).
     - Sets `plant_id` <- `facility_id`.
-    - Sets `name` to NULL for every `source == 'mapa_sif'` row (slaughterhouse and dairy).
+    - Sets `name` to NULL for every row from a source in `ANONYMISED_SOURCES`: MAPA SIF
+      (slaughterhouse, dairy) and ANEEL distributed generation, whose holders are often
+      private individuals. The location stays; the name never leaves this function.
     - Drops `cnpj`, `capacity_value`, `capacity_unit`, `source_id`, `also_in`, `notes` so they
       never enter `plants.parquet`, release CSVs, or PostgreSQL.
     """
@@ -595,7 +602,7 @@ def read_facilities_csv(path: Path) -> pd.DataFrame:
 
     src = d["source"].fillna("").astype(str)
     names = d["name"].astype(object)
-    names = names.where(src != "mapa_sif", None)
+    names = names.where(~src.isin(ANONYMISED_SOURCES), None)
 
     geocode = (
         pd.to_numeric(d["geocode_ibge"], errors="coerce").astype("Int64")
