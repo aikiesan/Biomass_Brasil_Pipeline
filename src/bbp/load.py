@@ -27,9 +27,17 @@ import os
 from pathlib import Path
 from urllib.parse import urlparse
 
+import numpy as np
 import pandas as pd
 
 from bbp.config import Config
+from bbp.monitor import (
+    LOCATED_TO_PRECISION,
+    PLANTS_ALLOWED_FAMILIES,
+    PLANTS_WHITELIST,
+    collect_check_logs,
+    is_sif_mask,
+)
 
 log = logging.getLogger("bbp")
 
@@ -64,6 +72,15 @@ TABLES: dict[str, tuple[list[str], list[str]]] = {
     "h2_model_fit": (["h2_model_fit"], ["crop"]),
     "h2_rf_importance": (["h2_rf_importance"], ["crop"]),
     "h2_moran": (["h2_moran"], ["crop"]),
+    # Biomass Monitor tables (monitor stage + file-only plant/reach/checks tables)
+    "biomass_by_unit": (["biomass_by_unit"], ["scale", "unit", "year", "crop", "source", "metric"]),
+    "map_breaks": (["map_breaks"], ["scale", "year", "crop", "metric", "source"]),
+    "source_coverage": (["source_coverage"], ["scale", "crop", "source_key", "year"]),
+    "checks": ([], ["stage", "severity"]),
+    "plants": (["plants"], ["family", "operating"]),
+    "plants_biomethane_snapshots": (["plants_biomethane_snapshots"], ["snapshot"]),
+    "reach_units": (["reach_units"], ["level", "unit", "pair", "radius_km"]),
+    "reach_scale": (["reach_scale"], ["pair", "resolution", "rule", "radius_km"]),
 }
 SIDRA_DROP_COLUMNS = ["name", "variable_raw"]  # municipality names live in the platform; raw label = variable
 N1_COMPACT = ["geocode", "year", "crop", "feedstock", "variant", "production_t", "yield_source",
@@ -126,12 +143,135 @@ VALUE_COLS = {
     "crop_area": ["a_obs_ha", "a_dec_ha", "a_harv_ha", "prod_t"],
     "unit_ratios": ["a_obs_ha", "a_dec_ha"],
     "n1_municipal": ["production_t"],
+    "biomass_by_unit": ["value_ref"],
 }
 
 
 def _drop_empty(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     vals = df[[c for c in cols if c in df.columns]]
     return df[(vals.fillna(0) != 0).any(axis=1)]
+
+
+def _reach_year(cfg: Config) -> int:
+    meta_path = cfg.data_dir / "processed" / "reach_meta.json"
+    if meta_path.exists():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if "year" in meta:
+            return int(meta["year"])
+    r = (cfg.section("plants") or {}).get("reach") or {}
+    return int(r.get("year", cfg.years[-1]))
+
+
+def _nullable_bool(series: pd.Series) -> pd.Series:
+    """Cast bool / object / string True|False|NaN series to pandas nullable `boolean`."""
+    if str(series.dtype) == "boolean":
+        return series
+    if series.dtype.kind == "b":
+        return series.astype("boolean")
+    out = []
+    for v in series:
+        if pd.isna(v):
+            out.append(pd.NA)
+        elif isinstance(v, (bool, np.bool_)):
+            out.append(bool(v))
+        else:
+            s = str(v).strip().lower()
+            if s in ("true", "t", "1", "yes"):
+                out.append(True)
+            elif s in ("false", "f", "0", "no"):
+                out.append(False)
+            elif s in ("", "nan", "none", "null"):
+                out.append(pd.NA)
+            else:
+                raise ValueError(f"Cannot parse operating boolean value: {v!r}")
+    return pd.Series(out, index=series.index, dtype="boolean")
+
+
+def prepare_plants(df: pd.DataFrame) -> pd.DataFrame:
+    """Enforce the 9-column Biomass Monitor whitelist and anonymise MAPA SIF names.
+
+    Keeps MAPA SIF rows (`slaughterhouse`, `dairy`, or `source == 'mapa_sif'`) on the map with
+    `name = NULL`. Fails hard if any unexpected column, unknown family, unmapped precision, or
+    non-null SIF name attempts to reach PostgreSQL. No financial field, CNPJ, or Data_Biogas
+    calculation can ever pass this gate.
+    """
+    out = df.copy()
+    if "family" not in out.columns:
+        raise ValueError("plants table missing 'family' column")
+    out["family"] = out["family"].astype(str).replace({"maize_ethanol": "corn_ethanol"})
+    unknown_fam = sorted(set(out["family"]) - PLANTS_ALLOWED_FAMILIES)
+    if unknown_fam:
+        raise ValueError(f"plants table contains unexpected family value(s): {unknown_fam}")
+
+    # Anonymise every MAPA SIF row: keep location & metadata, blank the name.
+    sif = is_sif_mask(out)
+    if "name" not in out.columns:
+        out["name"] = None
+    out["name"] = out["name"].astype(object)
+    out.loc[sif, "name"] = None
+
+    # Derive position_precision from coord_precision or located when not already set
+    if "position_precision" not in out.columns:
+        src_col = "coord_precision" if "coord_precision" in out.columns else "located"
+        if src_col not in out.columns:
+            raise ValueError("plants table missing 'position_precision', 'coord_precision' and 'located'")
+        raw_prec = out[src_col]
+        if raw_prec.isna().any():
+            raise ValueError(f"plants table has NULL values in {src_col!r}")
+        prec_str = raw_prec.astype(str)
+        bad_prec = sorted(set(prec_str) - set(LOCATED_TO_PRECISION))
+        if bad_prec:
+            raise ValueError(f"plants table has unmapped {src_col!r} value(s): {bad_prec}")
+        out["position_precision"] = prec_str.map(LOCATED_TO_PRECISION)
+
+    out["operating"] = _nullable_bool(out["operating"])
+    missing = [c for c in PLANTS_WHITELIST if c not in out.columns]
+    if missing:
+        raise ValueError(f"plants table missing required whitelist column(s): {missing}")
+    out = out[list(PLANTS_WHITELIST)].reset_index(drop=True)
+    _assert_plants_whitelist(out)
+    return out
+
+
+def _assert_plants_whitelist(df: pd.DataFrame) -> None:
+    cols = [c for c in df.columns if c != "release_id"]
+    if cols != list(PLANTS_WHITELIST):
+        raise ValueError(
+            f"Refusing to load plants with columns {cols}; expected strict whitelist {list(PLANTS_WHITELIST)}"
+        )
+    if "cnpj" in df.columns:
+        raise ValueError("Refusing to load 'cnpj' column into bbp.plants")
+    unknown_fam = sorted(set(df["family"].astype(str)) - PLANTS_ALLOWED_FAMILIES)
+    if unknown_fam:
+        raise ValueError(f"Refusing to load unknown plant family value(s): {unknown_fam}")
+    prec = df["position_precision"]
+    if prec.isna().any() or not set(prec.astype(str)) <= {"published", "municipality"}:
+        raise ValueError("Refusing to load plants with NULL or invalid position_precision")
+    sif = is_sif_mask(df)
+    if sif.any() and df.loc[sif, "name"].notna().any():
+        n_bad = int(df.loc[sif, "name"].notna().sum())
+        raise ValueError(f"Refusing to load {n_bad} MAPA SIF row(s) with non-null name")
+
+
+def prepare_reach_units(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """Attach `year`, `spatial_unit` and `rule='pixel_sum'` for database load (parquet unchanged)."""
+    out = df.copy()
+    if "year" not in out.columns:
+        out["year"] = _reach_year(cfg)
+    out["spatial_unit"] = out["level"].astype(str)
+    out["rule"] = "pixel_sum"
+    return out
+
+
+def prepare_reach_scale(df: pd.DataFrame) -> pd.DataFrame:
+    """Replace infinite `radius_km` with NULL + boolean `radius_all` for DB load (parquet unchanged)."""
+    out = df.copy()
+    rad = pd.to_numeric(out["radius_km"], errors="coerce")
+    is_inf = np.isinf(rad)
+    out["radius_all"] = is_inf.astype(bool)
+    out["radius_km"] = rad.mask(is_inf, np.nan)
+    out["spatial_unit"] = out["resolution"].astype(str)
+    return out
 
 
 def collect(cfg: Config, full_n1: bool = False, compact: bool = True) -> dict[str, pd.DataFrame]:
@@ -142,8 +282,11 @@ def collect(cfg: Config, full_n1: bool = False, compact: bool = True) -> dict[st
     sidra = collect_sidra(cfg)
     if sidra is not None:
         frames["sidra"] = sidra
+    checks = collect_check_logs(cfg.data_dir / "logs")
+    if checks is not None:
+        frames["checks"] = checks
     for name, (sources, _) in TABLES.items():
-        if name == "sidra":
+        if name in ("sidra", "checks"):
             continue
         parts = []
         for src in sources:
@@ -158,6 +301,12 @@ def collect(cfg: Config, full_n1: bool = False, compact: bool = True) -> dict[st
         df = pd.concat(parts, ignore_index=True)
         if name == "n1_municipal" and not full_n1:
             df = df[[c for c in N1_COMPACT if c in df.columns]]
+        elif name == "plants":
+            df = prepare_plants(df)
+        elif name == "reach_units":
+            df = prepare_reach_units(df, cfg)
+        elif name == "reach_scale":
+            df = prepare_reach_scale(df)
         if compact and name in VALUE_COLS:
             df = _drop_empty(df, VALUE_COLS[name])
         for c in df.columns:
@@ -220,11 +369,24 @@ def _copy(cur, schema: str, name: str, df: pd.DataFrame, chunk: int = 200_000) -
             copy.write(buf.getvalue())
 
 
+def _has_role(cur, role: str) -> bool:
+    cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,))
+    return cur.fetchone() is not None
+
+
 def _views(cur, schema: str, names: list[str]) -> None:
+    grant_reader = _has_role(cur, "pilar_reader")
+    if grant_reader:
+        cur.execute(f"GRANT USAGE ON SCHEMA {schema} TO pilar_reader")
+        cur.execute(f"GRANT SELECT ON {schema}.release TO pilar_reader")
     for name in names:
         cur.execute(f'DROP VIEW IF EXISTS {schema}."v_{name}"')
         cur.execute(f'CREATE VIEW {schema}."v_{name}" AS SELECT t.* FROM {schema}."{name}" t '
                     f'JOIN {schema}.release r USING (release_id) WHERE r.is_current')
+        cur.execute(f'DROP VIEW IF EXISTS {schema}."v_{name}_all"')
+        cur.execute(f'CREATE VIEW {schema}."v_{name}_all" AS SELECT t.* FROM {schema}."{name}" t')
+        if grant_reader:
+            cur.execute(f'GRANT SELECT ON {schema}."v_{name}", {schema}."v_{name}_all" TO pilar_reader')
 
 
 def _latest_manifest(cfg: Config) -> dict:
@@ -264,6 +426,8 @@ def load_geometry(cur, cfg: Config, schema: str, simplify: float) -> int:
         df.to_csv(buf, header=False, index=False)
         copy.write(buf.getvalue())
     cur.execute(f"CREATE INDEX IF NOT EXISTS municipality_geom_gix ON {schema}.municipality_geom USING gist (geom)")
+    if _has_role(cur, "pilar_reader"):
+        cur.execute(f"GRANT SELECT ON {schema}.municipality_geom TO pilar_reader")
     return len(df)
 
 
@@ -310,9 +474,20 @@ def load(cfg: Config, url: str, *, label: str = "", keep: int = 0, full_n1: bool
                          cfg.years[0], cfg.years[-1], json.dumps(counts), json.dumps(_latest_manifest(cfg), default=str)))
             release_id = cur.fetchone()[0]
             for name, df in frames.items():
+                if name == "plants":
+                    _assert_plants_whitelist(df)
                 df = df.copy()
                 df.insert(0, "release_id", release_id)
                 _ensure_table(cur, schema, name, df.drop(columns="release_id"), TABLES[name][1])
+                if name == "plants":
+                    cur.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = %s AND table_name = 'plants'",
+                        (schema,),
+                    )
+                    extra = {r[0] for r in cur.fetchall()} - {"release_id", *PLANTS_WHITELIST}
+                    if extra:
+                        raise ValueError(f"Refusing to expose non-whitelist columns on {schema}.plants: {sorted(extra)}")
                 _copy(cur, schema, name, df)
                 log.info("  loaded %s", name)
             cur.execute(f"UPDATE {schema}.release SET is_current = (release_id = %s)", (release_id,))

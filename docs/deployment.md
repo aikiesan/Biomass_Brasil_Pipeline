@@ -44,16 +44,25 @@ Without Docker the same commands work from the venv (`bbp load` then reads
 | Object | Content |
 |---|---|
 | `bbp.release` | one row per load: version, label, git commit, years, row counts, publish manifest (input SHA-256, checks), `is_current` |
-| `bbp.<table>` | `municipality_attributes`, `crop_area`, `agreement_by_scale`, `unit_ratios` (all scales, `scale` column), `predictors`, `n1_municipal`, `source_vs_factor_effect`, `rank_shift` — each with `release_id` |
-| `bbp.v_<table>` | the same tables filtered to the current release — **what PILAR-2b reads** |
+| `bbp.<table>` | `municipality_attributes`, `crop_area`, `agreement_by_scale`, `unit_ratios` (all scales, `scale` column), `predictors`, `n1_municipal`, `source_vs_factor_effect`, `rank_shift`, plus the Biomass Monitor tables: `biomass_by_unit`, `map_breaks`, `source_coverage`, `checks`, `plants` (strict 9-column whitelist; MAPA SIF `slaughterhouse` and `dairy` rows kept anonymised with `name = NULL`), `plants_biomethane_snapshots`, `reach_units` (`year`, `spatial_unit`, `rule='pixel_sum'`), `reach_scale` (`radius_km=NULL` + `radius_all=true` where infinite) — each with `release_id` |
+| `bbp.v_<table>` | the same tables filtered to the current release — **what PILAR-2b reads by default** |
+| `bbp.v_<table>_all` | all retained releases (`SELECT t.* FROM bbp.<table> t`, with `release_id`) — used by the release switcher. Both `v_<table>` and `v_<table>_all` are explicitly granted `SELECT` to `pilar_reader` whenever that role exists. |
 | `bbp.municipality_geom` | optional (`--with-geometry`), for local use; production already has municipalities |
 | `bbp.sidra` / `bbp.v_sidra` | the IBGE SIDRA tables in `database.sidra_tables` (PAM 1612, 1613; PPM 3939, 74, 94, 3940), long: `sidra_table, survey, geocode, year, product, variable, unit, value, flag, preliminary, source_file`. Every cell is kept: `flag` tells a measured zero (`zero`) from a missing value (`not_available`, `suppressed`). Production value is excluded. About 5.7 M rows, 1 GB |
 
 * One load is one transaction: readers see the old release until the new one is complete.
 * Releases are never overwritten. `--keep N` deletes all but the newest N (cascade).
 * Default is compact: rows where a municipality has neither observed nor declared
-  area/production for a crop are skipped, and the AMC copy of the unit ratios is
-  omitted (≈ 225 MB per release instead of ≈ 600 MB). `--full` loads everything.
+  area/production for a crop are skipped, `biomass_by_unit` drops rows whose
+  `value_ref` is 0 or NULL (a missing row means "zero or not reported"), and the
+  AMC copy of the unit ratios is omitted (≈ 225 MB per release instead of
+  ≈ 600 MB). `--full` loads everything.
+* `biomass_by_unit` aggregates each source (`mapbiomas`, `pam`) independently
+  from municipal `crop_area` so `sum(unit) == sum(municipal)` holds at `rgint`,
+  `uf` and `nation`. Its `rgint` and `uf` area sums can therefore differ from
+  `bbp.v_unit_ratios`, which keeps matched `(a_obs_ha, a_dec_ha)` pairs only and
+  excludes declared-only crops (`corn_1st`) and municipal `mesh_mismatch` rows.
+  `unit_ratios` is left untouched.
 * Columns are added automatically when a new version adds them; none are dropped.
 
 ## 2b. Feeding the local PILAR-2b stack
