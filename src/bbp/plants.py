@@ -43,6 +43,11 @@ FAMILIES = {             # family: (label, residue link)
     "pulp_paper": ("Pulp and paper mill", "processing"),
     "slaughterhouse": ("Slaughterhouse (SIF)", "processing"),
     "dairy": ("Dairy processing plant (SIF)", "processing"),
+    # Web research checked row by row against the cited page (essencial-geo source `pesquisa_web`).
+    "wood_products": ("Wood panel, plywood or pellet plant", "processing"),
+    "charcoal_steel": ("Charcoal-based iron or steel plant", "processing"),
+    "agro_processing": ("Agro-processing plant (feed, vegetable oil, fruit)", "processing"),
+    "organic_waste": ("Organic waste composting or digestion plant", "processing"),
 }
 FAMILY_ORDER = list(FAMILIES)
 
