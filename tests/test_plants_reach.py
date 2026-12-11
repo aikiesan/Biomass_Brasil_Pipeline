@@ -311,3 +311,142 @@ def test_elements_are_written_one_by_one(tmp_path):
     assert sorted(p.name for p in (tmp_path / "panels").iterdir()) == ["layout.json", "left.png", "right.png"]
     lay = json.loads((tmp_path / "panels" / "layout.json").read_text(encoding="utf-8"))
     assert lay["figure_mm"] == [60.0, 40.0] and lay["panels_mm"]["left"]["w"] == pytest.approx(21.2)
+
+
+# ---------------------------------------------------------------------------
+# Item J: essencial-geo merged facilities CSV (mapping, checks, fallback, cross-check)
+# ---------------------------------------------------------------------------
+def _write_facilities_csv(path):
+    rows = [
+        ("sugarcane_mill_anp_1", "Usina Cana 1", "sugarcane_mill", "ethanol_sugar", "operating", "True",
+         -47.8, -21.1, "registry", "3543402", "SP", "11.111.111/0001-11", "500.0", "m3/day",
+         "anp_etanol", "1", "https://example.org", "2026-12-07", "", "note1"),
+        ("maize_ethanol_anp_2", "Usina Milho 2", "maize_ethanol", "corn_full", "operating", "True",
+         -55.5, -11.8, "registry", "5107909", "MT", "22.222.222/0001-22", "800.0", "m3/day",
+         "anp_etanol", "2", "https://example.org", "2026-12-07", "", "note2"),
+        ("biodiesel_anp_3", "Biodiesel 3", "biodiesel", "unknown_feedstock", "operating", "True",
+         -50.5, -19.0, "registry", "5220405", "GO", "33.333.333/0001-33", "600.0", "m3/day",
+         "anp_biodiesel", "3", "https://example.org", "2026-12-07", "", "note3"),
+        ("biogas_siga_4", "UTE Biogas 4", "biogas", "agriculture", "operating", "True",
+         -47.2, -22.5, "registry", "3509502", "SP", "", "1.5", "MW",
+         "aneel_siga", "4", "https://example.org", "2026-12-07", "", "note4"),
+        ("biogas_gd_5", "Granja Biogas 5", "biogas", "agriculture", "operating", "True",
+         -53.4, -24.9, "municipality_centroid", "4104808", "PR", "44.444.444/0001-44", "0.2", "MW",
+         "aneel_gd", "5", "https://example.org", "2026-12-07", "", "note5"),
+        ("biomethane_epe_6", "Biometano 6", "biomethane", "landfill", "under_construction", "False",
+         -46.6, -23.5, "municipality_centroid", "3550308", "SP", "", "30000", "Nm3/day",
+         "epe_biometano", "6", "https://example.org", "2026-12-07", "", "note6"),
+        ("biomass_power_siga_7", "UTE Biomassa 7", "biomass_power", "wood_residues", "operating", "True",
+         -49.2, -25.4, "registry", "4106902", "PR", "", "20.0", "MW",
+         "aneel_siga", "7", "https://example.org", "2026-12-07", "", "note7"),
+        ("pulp_paper_siga_8", "Celulose 8", "pulp_paper", "black_liquor", "operating", "True",
+         -51.3, -30.1, "registry", "4309308", "RS", "", "150.0", "MW",
+         "aneel_siga", "8", "https://example.org", "2026-12-07", "", "note8"),
+        ("slaughterhouse_mapa_sif_9", "FRIGORIFICO NOME PRIVADO LTDA", "slaughterhouse", "cattle", "authorised", "",
+         -48.1, -20.5, "municipality_centroid", "3170206", "MG", "55.555.555/0001-55", "", "",
+         "mapa_sif", "9", "https://example.org", "2026-12-07", "", "note9"),
+        ("dairy_mapa_sif_10", "LATICINIO NOME PRIVADO LTDA", "dairy", "milk_processing", "authorised", "",
+         -44.0, -19.9, "municipality_centroid", "3106200", "MG", "66.666.666/0001-66", "", "",
+         "mapa_sif", "10", "https://example.org", "2026-12-07", "", "note10"),
+    ]
+    cols = [
+        "facility_id", "name", "family", "subtype", "status", "operating", "lon", "lat", "coord_precision",
+        "geocode_ibge", "uf", "cnpj", "capacity_value", "capacity_unit", "source", "source_id",
+        "source_url", "accessed", "also_in", "notes",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows, columns=cols).to_csv(path, index=False)
+
+
+def test_facilities_csv_mapping_sif_anonymisation_and_checks(tmp_path, monkeypatch):
+    from bbp.config import load_config
+    from bbp.load import prepare_plants
+    from bbp.monitor import PLANTS_WHITELIST
+
+    csv_path = tmp_path / "raw" / "plants" / "instalacoes_biomassa_br.csv"
+    _write_facilities_csv(csv_path)
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BBP_RAW_ROOT", str(tmp_path / "no_legacy_raw"))
+    cfg = load_config()
+
+    ck = CheckLog("plants")
+    gdf = plants.build_plants(cfg, ck)
+    assert not ck.failures, [(c.name, c.detail) for c in ck.failures]
+    assert len(gdf) == 10
+    assert set(gdf["family"].astype(str)) == {
+        "sugarcane_mill", "corn_ethanol", "biodiesel", "biogas", "biomethane",
+        "biomass_power", "pulp_paper", "slaughterhouse", "dairy",
+    }
+    assert "maize_ethanol" not in set(gdf["family"].astype(str))
+    for forbidden in ("cnpj", "capacity_value", "capacity_unit", "source_id", "also_in", "notes"):
+        assert forbidden not in gdf.columns
+
+    # SIF rows kept with NULL name; non-SIF keep name; precision mapped accurately
+    proc = pd.read_parquet(tmp_path / "processed" / "plants.parquet").set_index("plant_id")
+    assert pd.isna(proc.loc["slaughterhouse_mapa_sif_9", "name"])
+    assert pd.isna(proc.loc["dairy_mapa_sif_10", "name"])
+    # ANEEL distributed generation: holders are often private individuals, so no name either
+    assert pd.isna(proc.loc["biogas_gd_5", "name"])
+    assert proc.loc["biogas_gd_5", "position_precision"] == "municipality"
+    assert proc.loc["biogas_siga_4", "name"] == "UTE Biogas 4"
+    assert proc.loc["maize_ethanol_anp_2", "family"] == "corn_ethanol"
+    assert proc.loc["maize_ethanol_anp_2", "name"] == "Usina Milho 2"
+    assert proc.loc["sugarcane_mill_anp_1", "position_precision"] == "published"
+    assert proc.loc["biogas_gd_5", "position_precision"] == "municipality"
+
+    # Passes DB whitelist gate unchanged
+    db_df = prepare_plants(proc.reset_index())
+    assert list(db_df.columns) == list(PLANTS_WHITELIST)
+    assert len(db_df) == 10
+
+
+def test_build_plants_falls_back_when_facilities_csv_absent(tmp_path, monkeypatch):
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    from bbp.config import load_config
+
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))
+    raw_root = tmp_path / "legacy_raw"
+    monkeypatch.setenv("BBP_RAW_ROOT", str(raw_root))
+    eth_path = raw_root / "anp_eth.csv"
+    eth_path.parent.mkdir(parents=True)
+    eth_path.write_text(
+        "FID;Região;UF;Nome;Cidade;Latitude;Longitude;Tipo;Situação;"
+        "Classe de Capacidade de processamento de cana (toneladas);Capacidade de processamento de milho (toneladas);"
+        "Capacidade de Produção de Anidro (m3/dia);Capacidade de Produção de Hidratado (m3/dia);x;y\n"
+        "1;SE;SP;Usina Legado;Ribeirão Preto;-21.1;-47.8;Etanol 1G e Açúcar;Em operação;"
+        "Entre 2.500.000 e 3.500.000;0;100;200;0;0\n",
+        encoding="utf-8",
+    )
+    interim = tmp_path / "interim"
+    interim.mkdir(parents=True)
+    mun = pd.DataFrame({
+        "geocode": [3543402], "name": ["Ribeirão Preto"], "uf": ["SP"],
+        "cd_rgint": pd.array([3501], dtype="Int64"), "nm_rgint": ["Ribeirão Preto"], "is_municipality": [True],
+    })
+    mun.to_parquet(interim / "municipalities.parquet", index=False)
+    gpd.GeoDataFrame(
+        {"geocode": [3543402], "is_municipality": [True]},
+        geometry=[box(-48.5, -21.5, -47.0, -20.5)],
+        crs="EPSG:4674",
+    ).to_parquet(interim / "municipalities_geom.parquet")
+
+    cfg = load_config()
+    cfg.raw["plants"]["sources"] = {"anp_ethanol": {"path": "anp_eth.csv", "cutoff": "2026-08"}}
+    cfg.raw["plants"]["registers"] = {}
+
+    # facilities_csv is NOT present -> falls back to legacy build
+    ck = CheckLog("plants")
+    gdf = plants.build_plants(cfg, ck)
+    assert gdf is not None and len(gdf) == 1
+    assert gdf["name"].iloc[0] == "Usina Legado"
+    assert any(c.name == "plants_facilities_csv_found" and not c.passed for c in ck.checks)
+
+    # Cross-check comparison helper works cleanly
+    xc = plants.compare_plant_builds(
+        pd.DataFrame({"family": ["sugarcane_mill"], "lon": [-47.8], "lat": [-21.1]}),
+        pd.DataFrame(gdf.drop(columns="geometry")),
+    )
+    assert xc.loc[0, "primary_rows"] == 1 and xc.loc[0, "legacy_rows"] == 1
+    assert xc.loc[0, "median_nearest_km"] == pytest.approx(0.0, abs=1e-6)

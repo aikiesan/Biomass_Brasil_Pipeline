@@ -488,10 +488,10 @@ def stage_second_crop(cfg: Config, ck: CheckLog, years: list[int] | None = None,
 # processing plants (one national register; bbp reach reads it)
 # ---------------------------------------------------------------------------
 def stage_plants(cfg: Config, ck: CheckLog) -> None:
-    from bbp.plants import build_plants
+    from bbp.plants import build_plants, facilities_csv_path
 
-    if not cfg.section("plants").get("sources"):
-        ck.add("plants_configured", False, "no plants.sources in pipeline.yaml", severity="warn")
+    if not cfg.section("plants").get("sources") and facilities_csv_path(cfg) is None:
+        ck.add("plants_configured", False, "no plants.facilities_csv or plants.sources in pipeline.yaml", severity="warn")
         return
     build_plants(cfg, ck)
 
@@ -725,6 +725,56 @@ def stage_analyse(cfg: Config, ck: CheckLog) -> None:
 
 
 # ---------------------------------------------------------------------------
+# monitor (Biomass Monitor tables: biomass_by_unit, map_breaks, source_coverage)
+# ---------------------------------------------------------------------------
+def stage_monitor(cfg: Config, ck: CheckLog) -> None:
+    from bbp import monitor as mon
+
+    area = _read(cfg, "processed", "crop_area.parquet")
+    attrs = _read(cfg, "processed", "municipality_attributes.parquet")
+    fallback = cfg.section("inventory").get("yield_fallback", ["rgint", "uf", "nation"])
+
+    bio = mon.biomass_by_unit(area, attrs, cfg.crops, cfg.factors, fallback, ck=ck)
+    _write(bio, cfg, "processed", "biomass_by_unit.parquet")
+
+    ur_parts = []
+    for sc in mon.MAP_SCALES:
+        p = cfg.data_dir / "processed" / f"unit_ratios_{sc}.parquet"
+        if p.exists():
+            ur_parts.append(pd.read_parquet(p))
+    ur = pd.concat(ur_parts, ignore_index=True) if ur_parts else None
+    brks = mon.map_breaks(bio, ur, ck=ck)
+    _write(brks, cfg, "processed", "map_breaks.parquet")
+
+    cov = mon.source_coverage(area, attrs, bio, cfg.crops, ck=ck)
+    _write(cov, cfg, "processed", "source_coverage.parquet")
+
+    logs_dir = cfg.data_dir / "logs"
+    if logs_dir.exists():
+        unknown = []
+        for p in sorted(logs_dir.glob("checks_*.json")):
+            st = str(json.loads(p.read_text(encoding="utf-8"))["stage"])
+            if st not in mon.STAGE_GROUP:
+                unknown.append(st)
+        ck.add("monitor_check_stages_known", not unknown, f"unknown stages: {unknown}", unknown)
+
+    plants_p = cfg.data_dir / "processed" / "plants.parquet"
+    if plants_p.exists():
+        pdf = pd.read_parquet(plants_p)
+        if "source" in pdf.columns and pdf["source"].astype(str).isin({"aneel_siga", "aneel_gd"}).any():
+            audit = mon.audit_plant_person_names(pdf, families=("aneel_siga", "aneel_gd"), by_col="source")
+        else:
+            audit = mon.audit_plant_person_names(pdf)
+        n_flagged = sum(v["cpf"] + v["mei"] + v["bare_personal_name"] for v in audit.values())
+        ck.add(
+            "monitor_plants_person_name_audit",
+            True,
+            f"{n_flagged} candidate person-like names in ANEEL/CIBiogás (report only, none dropped)",
+            audit,
+        )
+
+
+# ---------------------------------------------------------------------------
 # publish
 # ---------------------------------------------------------------------------
 def stage_publish(cfg: Config, ck: CheckLog) -> Path:
@@ -742,5 +792,6 @@ STAGE_FUNCS = {
     "reconcile": stage_reconcile,
     "inventory": stage_inventory,
     "analyse": stage_analyse,
+    "monitor": stage_monitor,
     "publish": stage_publish,
 }

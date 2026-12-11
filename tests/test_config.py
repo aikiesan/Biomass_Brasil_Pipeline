@@ -17,6 +17,7 @@ def test_config_loads_and_is_consistent():
         if spec.get("feedstock"):
             assert spec["feedstock"] in feed, crop
     for fs, spec in feed.items():
+        assert spec.get("basis") in {"dry_matter", "wet", "as_received"}, fs
         for f in FACTORS:
             assert 0 < spec[f]["min"] <= spec[f]["ref"] <= spec[f]["max"], (fs, f)
     for ch in cfg.changes["changes"]:

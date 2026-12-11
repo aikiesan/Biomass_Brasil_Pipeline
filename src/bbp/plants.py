@@ -40,9 +40,18 @@ FAMILIES = {             # family: (label, residue link)
     "biogas": ("Biogas plant", "processing"),
     "biomethane": ("Biomethane plant (ANP)", "processing"),
     "biomass_power": ("Biomass power plant (UTE)", "processing"),
+    "pulp_paper": ("Pulp and paper mill", "processing"),
     "slaughterhouse": ("Slaughterhouse (SIF)", "processing"),
+    "dairy": ("Dairy processing plant (SIF)", "processing"),
 }
 FAMILY_ORDER = list(FAMILIES)
+
+FACILITIES_FAMILY_MAP = {"maize_ethanol": "corn_ethanol"}
+FACILITIES_PRECISION_MAP = {
+    "registry": ("published", "point"),
+    "municipality_centroid": ("municipality", "municipality"),
+}
+BRAZIL_BBOX = (-74.5, -34.0, -28.0, 5.5)  # (min_lon, min_lat, max_lon, max_lat)
 
 # ANP crushing classes (t of cane per season) -> representative value (class midpoint; open class 6.5 Mt)
 CANE_CLASS_T = {"Menor que 1.500.000": 1.0e6, "Entre 1.500.000 e 2.500.000": 2.0e6,
@@ -497,10 +506,27 @@ def _source(spec) -> dict:
     return spec if isinstance(spec, dict) else {"path": spec}
 
 
+def facilities_csv_path(cfg) -> Path | None:
+    """Resolve `plants.facilities_csv` (essencial-geo merged facilities layer), or None if unset."""
+    raw = _spec(cfg).get("facilities_csv")
+    if not raw:
+        return None
+    p = Path(raw)
+    if p.is_absolute():
+        return p
+    norm = str(raw).replace("\\", "/")
+    if norm.startswith("data/"):
+        return cfg.data_dir / norm[5:]
+    return cfg.raw_root / p
+
+
 def source_paths(cfg) -> dict[str, Path]:
-    """Every configured plant file (sources, their companions and the cross-check registers)."""
+    """Every configured plant file (primary facilities CSV, legacy sources, companions and registers)."""
     sp = _spec(cfg)
     out = {}
+    fac = facilities_csv_path(cfg)
+    if fac is not None:
+        out["facilities_csv"] = fac
     for key, s in (sp.get("sources") or {}).items():
         s = _source(s)
         out[key] = cfg.raw_root / s["path"]
@@ -509,6 +535,140 @@ def source_paths(cfg) -> dict[str, Path]:
     for key, v in (sp.get("registers") or {}).items():
         out[key] = cfg.raw_root / _source(v)["path"]
     return out
+
+
+def _parse_nullable_bool(series: pd.Series) -> pd.Series:
+    vals = []
+    for v in series:
+        if pd.isna(v):
+            vals.append(pd.NA)
+        elif isinstance(v, (bool, np.bool_)):
+            vals.append(bool(v))
+        else:
+            s = str(v).strip().lower()
+            if s in ("true", "t", "1"):
+                vals.append(True)
+            elif s in ("false", "f", "0"):
+                vals.append(False)
+            elif s in ("", "nan", "none", "null"):
+                vals.append(pd.NA)
+            else:
+                raise ValueError(f"Unrecognised boolean value in operating column: {v!r}")
+    return pd.Series(vals, index=series.index, dtype="boolean")
+
+
+# Sources whose `name` is blanked on read: MAPA SIF and ANEEL distributed generation (GD), where
+# the registered holder is often a private individual. Decided by Lucas Nakamura, 2026-12-08.
+ANONYMISED_SOURCES = frozenset({"mapa_sif", "aneel_gd"})
+
+
+def read_facilities_csv(path: Path) -> pd.DataFrame:
+    """Read the essencial-geo `instalacoes_biomassa_br.csv` into bbp's plants layout.
+
+    - Maps `maize_ethanol` -> `corn_ethanol`.
+    - Maps `coord_precision`: `registry` -> `published` (`located='point'`),
+      `municipality_centroid` -> `municipality` (`located='municipality'`).
+    - Sets `plant_id` <- `facility_id`.
+    - Sets `name` to NULL for every row from a source in `ANONYMISED_SOURCES`: MAPA SIF
+      (slaughterhouse, dairy) and ANEEL distributed generation, whose holders are often
+      private individuals. The location stays; the name never leaves this function.
+    - Drops `cnpj`, `capacity_value`, `capacity_unit`, `source_id`, `also_in`, `notes` so they
+      never enter `plants.parquet`, release CSVs, or PostgreSQL.
+    """
+    d = pd.read_csv(path, encoding="utf-8-sig", dtype={"facility_id": str, "geocode_ibge": str})
+    d.columns = [str(c).strip() for c in d.columns]
+    required = {
+        "facility_id", "name", "family", "subtype", "status", "operating",
+        "lon", "lat", "coord_precision", "source",
+    }
+    missing = sorted(required - set(d.columns))
+    if missing:
+        raise ValueError(f"{path.name} missing required column(s): {missing}")
+
+    fam = d["family"].astype(str).replace(FACILITIES_FAMILY_MAP)
+    unknown_fam = sorted(set(fam) - set(FAMILIES))
+    if unknown_fam:
+        raise ValueError(f"{path.name} has unknown family value(s): {unknown_fam}")
+
+    cp = d["coord_precision"]
+    if cp.isna().any():
+        raise ValueError(f"{path.name} has NULL coord_precision values")
+    cp_str = cp.astype(str)
+    bad_cp = sorted(set(cp_str) - set(FACILITIES_PRECISION_MAP))
+    if bad_cp:
+        raise ValueError(f"{path.name} has unmapped coord_precision value(s): {bad_cp}")
+    pos_prec = cp_str.map(lambda v: FACILITIES_PRECISION_MAP[v][0])
+    located = cp_str.map(lambda v: FACILITIES_PRECISION_MAP[v][1])
+
+    src = d["source"].fillna("").astype(str)
+    names = d["name"].astype(object)
+    names = names.where(~src.isin(ANONYMISED_SOURCES), None)
+
+    geocode = (
+        pd.to_numeric(d["geocode_ibge"], errors="coerce").astype("Int64")
+        if "geocode_ibge" in d.columns
+        else pd.Series(pd.NA, index=d.index, dtype="Int64")
+    )
+    uf = d["uf"].astype(object) if "uf" in d.columns else pd.Series([None] * len(d), dtype=object)
+    cutoff = d["accessed"].astype(object) if "accessed" in d.columns else pd.Series([None] * len(d), dtype=object)
+
+    out = pd.DataFrame({
+        "plant_id": d["facility_id"].astype(str),
+        "site_id": d["facility_id"].astype(str),
+        "family": fam,
+        "subtype": d["subtype"].astype(object),
+        "name": names,
+        "uf": uf,
+        "status": d["status"].astype(object),
+        "operating": _parse_nullable_bool(d["operating"]),
+        "lon": pd.to_numeric(d["lon"], errors="coerce"),
+        "lat": pd.to_numeric(d["lat"], errors="coerce"),
+        "located": located,
+        "position_precision": pos_prec,
+        "source": src,
+        "cutoff": cutoff,
+        "geocode": geocode,
+    })
+    # Explicitly ensure forbidden columns are absent
+    for forbidden in ("cnpj", "capacity_value", "capacity_unit", "source_id", "also_in", "notes"):
+        assert forbidden not in out.columns
+    return out
+
+
+def compare_plant_builds(primary: pd.DataFrame, legacy: pd.DataFrame) -> pd.DataFrame:
+    """Cross-check counts per family and nearest-neighbour distances between primary and legacy builds."""
+    from scipy.spatial import cKDTree
+
+    p = primary.assign(family=primary["family"].astype(str))
+    lg = legacy.assign(family=legacy["family"].astype(str))
+    families = sorted(set(p["family"]) | set(lg["family"]))
+    rows = []
+    for fam in families:
+        pf = p[p["family"] == fam]
+        lf = lg[lg["family"] == fam]
+        p_ok = pf[np.isfinite(pf["lon"].astype(float)) & np.isfinite(pf["lat"].astype(float))]
+        l_ok = lf[np.isfinite(lf["lon"].astype(float)) & np.isfinite(lf["lat"].astype(float))]
+        if len(p_ok) and len(l_ok):
+            tree = cKDTree(unit_xyz(l_ok["lon"], l_ok["lat"]))
+            d, _ = tree.query(unit_xyz(p_ok["lon"], p_ok["lat"]))
+            dkm = 2 * R_EARTH_KM * np.arcsin(np.clip(d / 2, 0, 1))
+            w2 = float((dkm <= 2.0).mean())
+            w10 = float((dkm <= 10.0).mean())
+            med = float(np.median(dkm))
+            p90 = float(np.percentile(dkm, 90))
+        else:
+            w2 = w10 = med = p90 = np.nan
+        rows.append({
+            "family": fam,
+            "primary_rows": int(len(pf)),
+            "legacy_rows": int(len(lf)),
+            "diff_rows": int(len(pf) - len(lf)),
+            "within_2km_share": w2,
+            "within_10km_share": w10,
+            "median_nearest_km": med,
+            "p90_nearest_km": p90,
+        })
+    return pd.DataFrame(rows)
 
 
 def _municipality_points(cfg) -> pd.DataFrame:
@@ -523,15 +683,177 @@ def _municipality_points(cfg) -> pd.DataFrame:
     return attrs
 
 
-def build_plants(cfg, ck=None):
-    """Read every source, keep plants inside Brazil, attach municipality and intermediate region, link sites,
-    run the checks and write data/interim/plants.parquet (GeoParquet, EPSG:4674), data/processed/plants.parquet
-    (no geometry) and the biomethane snapshots. Returns the GeoDataFrame."""
+def _build_from_facilities_csv(cfg, fac_path: Path, ck):
+    """Primary plants build from the essencial-geo merged facilities CSV."""
     import geopandas as gpd
 
+    from bbp.monitor import audit_plant_person_names, is_sif_mask
+
+    raw_in = pd.read_csv(fac_path, encoding="utf-8-sig", usecols=["family"])
+    expected_counts = (
+        raw_in["family"].astype(str).replace(FACILITIES_FAMILY_MAP).value_counts().sort_index().to_dict()
+    )
+
+    df = read_facilities_csv(fac_path)
+    df["family"] = pd.Categorical(df["family"], FAMILY_ORDER)
+    df = df.sort_values(["family", "uf", "plant_id"], kind="stable").reset_index(drop=True)
+
+    # Verify coordinates are finite and inside Brazil (municipal mesh if present, plus Brazil bbox)
+    fin = np.isfinite(df["lon"].astype(float)) & np.isfinite(df["lat"].astype(float))
+    in_bbox = (
+        fin
+        & df["lon"].between(BRAZIL_BBOX[0], BRAZIL_BBOX[2])
+        & df["lat"].between(BRAZIL_BBOX[1], BRAZIL_BBOX[3])
+    )
+    g = gpd.GeoDataFrame(df, geometry=gpd.points_from_xy(df["lon"], df["lat"]), crs="EPSG:4674")
+    mesh_p = cfg.data_dir / "interim" / "municipalities_geom.parquet"
+    mun_p = cfg.data_dir / "interim" / "municipalities.parquet"
+    outside_n = int((~in_bbox).sum())
+    if mesh_p.exists() and mun_p.exists():
+        mun = _municipality_points(cfg)
+        polys = gpd.read_parquet(mesh_p, columns=["geocode", "geometry"])
+        polys = polys[polys["geocode"].isin(mun["geocode"])].to_crs("EPSG:4674")
+        j = gpd.sjoin(g.drop(columns=["geocode"]), polys, how="left", predicate="within").drop(columns="index_right")
+        j = j[~j.index.duplicated()]
+        miss = j["geocode"].isna()
+        if miss.any():
+            near = gpd.sjoin_nearest(
+                j.loc[miss, [c for c in j.columns if c != "geocode"]].to_crs("EPSG:5880"),
+                polys.to_crs("EPSG:5880"),
+                max_distance=5000,
+                how="left",
+            ).drop(columns="index_right")
+            near = near[~near.index.duplicated()]
+            j.loc[miss, "geocode"] = near["geocode"].values
+        outside_n = int((j["geocode"].isna() | ~in_bbox).sum())
+        attrs = mun.set_index("geocode")
+        j["geocode"] = j["geocode"].astype("Int64").fillna(df["geocode"])
+        j["cd_rgint"] = j["geocode"].map(attrs["cd_rgint"]).astype("Int64")
+        j["nm_rgint"] = j["geocode"].map(attrs["nm_rgint"])
+        g = j
+    else:
+        g["cd_rgint"] = pd.Series(pd.NA, index=g.index, dtype="Int64")
+        g["nm_rgint"] = pd.Series([None] * len(g), index=g.index, dtype=object)
+
+    ck.add("plants_inside_brazil", outside_n == 0, f"{outside_n} of {len(g)} points outside Brazil", outside_n)
+    prec_ok = g["position_precision"].notna().all() and set(g["position_precision"].astype(str)) <= {
+        "published", "municipality",
+    }
+    ck.add(
+        "plants_position_precision_non_null",
+        bool(prec_ok),
+        f"{int(g['position_precision'].isna().sum())} NULL position_precision rows",
+        int(g["position_precision"].isna().sum()),
+    )
+    sif = is_sif_mask(g)
+    sif_named = int(g.loc[sif, "name"].notna().sum())
+    ck.add(
+        "plants_sif_names_null",
+        sif_named == 0,
+        f"{sif_named} of {int(sif.sum())} SIF rows have a non-null name",
+        sif_named,
+    )
+    ck.add("plants_no_cnpj_column", "cnpj" not in g.columns, "cnpj excluded from plants output")
+
+    actual_counts = g["family"].astype(str).value_counts().sort_index().to_dict()
+    ck.add(
+        "plants_family_counts_match_input",
+        actual_counts == expected_counts,
+        f"{len(g)} rows across {len(actual_counts)} families; counts={actual_counts}",
+        actual_counts,
+    )
+    by_prec = (
+        g.groupby([g["family"].astype(str), g["position_precision"].astype(str)])
+        .size()
+        .unstack(fill_value=0)
+        .to_dict(orient="index")
+    )
+    ck.add("plants_count_by_family_and_precision", len(g) > 0, str(by_prec), by_prec)
+
+    audit = audit_plant_person_names(g, families=("aneel_siga", "aneel_gd"), by_col="source")
+    n_sus = sum(v["cpf"] + v["mei"] + v["bare_personal_name"] for v in audit.values())
+    ck.add(
+        "plants_aneel_person_name_audit",
+        True,
+        f"{n_sus} candidate person-like names across ANEEL SIGA/GD (report only, none dropped)",
+        audit,
+    )
+
+    out_proc = cfg.data_dir / "processed"
+    out_proc.mkdir(parents=True, exist_ok=True)
+    # Keep ANP biomethane snapshots when the raw file is configured and present
+    spec = _spec(cfg)
+    sources = {k: _source(v) for k, v in (spec.get("sources") or {}).items()}
+    bm = sources.get("anp_biomethane", {})
+    snapshot = bm.get("snapshot")
+    if bm and snapshot:
+        cap = cfg.raw_root / bm["path"]
+        if cap.exists():
+            prod = cfg.raw_root / bm["production"] if bm.get("production") else None
+            months = [*(bm.get("history") or []), snapshot]
+            snaps = biomethane_snapshots(cap, prod, months)
+            snaps.to_parquet(out_proc / "plants_biomethane_snapshots.parquet")
+
+    # Cross-check against bbp's legacy build when legacy sources and municipal mesh are on disk
+    any_legacy = any((cfg.raw_root / s["path"]).exists() for s in sources.values() if s.get("path"))
+    if any_legacy and mesh_p.exists() and mun_p.exists():
+        from bbp.checks import CheckLog
+
+        legacy_ck = CheckLog("plants_legacy_crosscheck")
+        legacy = _build_legacy_plants(cfg, legacy_ck, write_outputs=False)
+        if legacy is not None and len(legacy):
+            xc = compare_plant_builds(pd.DataFrame(g.drop(columns="geometry")), pd.DataFrame(legacy.drop(columns="geometry")))
+            xc.to_parquet(out_proc / "plants_source_crosscheck.parquet", index=False)
+            ck.add(
+                "plants_crosscheck_legacy",
+                True,
+                f"compared {len(g)} primary rows vs {len(legacy)} legacy rows across {len(xc)} families",
+                xc.set_index("family")[["primary_rows", "legacy_rows", "median_nearest_km"]].round(2).to_dict(orient="index"),
+            )
+    else:
+        ck.add(
+            "plants_crosscheck_legacy",
+            False,
+            "legacy plant sources or municipal mesh absent on disk; cross-check skipped",
+            severity="warn",
+        )
+
+    out_int = cfg.data_dir / "interim" / "plants.parquet"
+    out_int.parent.mkdir(parents=True, exist_ok=True)
+    g.to_parquet(out_int)
+    pd.DataFrame(g.drop(columns="geometry")).to_parquet(out_proc / "plants.parquet", index=False)
+    ck.add("plants_written", len(g) > 0, f"{len(g)} rows (primary: {fac_path.name})", int(len(g)))
+    return g
+
+
+def build_plants(cfg, ck=None):
+    """Build the national plants register.
+
+    Uses `plants.facilities_csv` (essencial-geo merged layer) as primary when configured and present
+    on disk (cross-checking against bbp's legacy build when legacy files are also available);
+    otherwise falls back to bbp's legacy multi-source build.
+    """
     from bbp.checks import CheckLog
 
     ck = ck if ck is not None else CheckLog("plants")
+    fac = facilities_csv_path(cfg)
+    if fac is not None and fac.exists():
+        log.info("  plants: primary source %s", fac)
+        return _build_from_facilities_csv(cfg, fac, ck)
+    if fac is not None:
+        ck.add(
+            "plants_facilities_csv_found",
+            False,
+            f"{fac} not found; falling back to legacy plant sources",
+            severity="warn",
+        )
+    return _build_legacy_plants(cfg, ck, write_outputs=True)
+
+
+def _build_legacy_plants(cfg, ck, *, write_outputs: bool = True):
+    """Legacy multi-source build (ANP, CIBiogás, ANEEL, MAPA SIF via MapBiomas)."""
+    import geopandas as gpd
+
     spec = _spec(cfg)
     sources = {k: _source(v) for k, v in (spec.get("sources") or {}).items()}
     mun = _municipality_points(cfg)
@@ -635,34 +957,35 @@ def build_plants(cfg, ck=None):
     # ---- biomethane snapshots ----------------------------------------------------------------------------
     out_proc = cfg.data_dir / "processed"
     out_proc.mkdir(parents=True, exist_ok=True)
-    if bm and snapshot:
+    if write_outputs and bm and snapshot:
         cap = cfg.raw_root / bm["path"]
-        prod = cfg.raw_root / bm["production"] if bm.get("production") else None
-        months = [*(bm.get("history") or []), snapshot]
-        snaps = biomethane_snapshots(cap, prod, months)
-        snaps.to_parquet(out_proc / "plants_biomethane_snapshots.parquet")
-        for r in snaps.itertuples():
-            ck.add(f"plants_biomethane_{r.snapshot.replace('/', '_')}", True,
-                   f"{r.plants} plants, {r.authorised_m3d / 1e6:.3f} M m³/d authorised"
-                   + (f", {r.produced_m3d / 1e6:.3f} M m³/d produced" if "produced_m3d" in snaps else ""),
-                   r._asdict())
-        exp = bm.get("expected") or {}
-        cur = snaps[snaps["snapshot"] == snapshot].iloc[0]
-        for k, v in exp.items():
-            if k in cur and pd.notna(cur[k]):
-                rel = float(cur[k]) / float(v) - 1
-                ck.add(f"plants_biomethane_{k}_matches_expected", abs(rel) <= float(bm.get("expected_tolerance", 0.02)),
-                       f"{cur[k]:,.0f} vs expected {v:,.0f} ({rel:+.1%})", round(rel, 4), severity="warn")
-        if prod is not None and prod.exists():
-            pc = production_check(cap, prod, factor=10.0)       # a misread separator is a factor of 1,000
-            n_th = int(snaps["production_rows_thousands"].sum()) if "production_rows_thousands" in snaps else 0
-            ck.add("plants_biomethane_production_notation", True,
-                   f"{n_th} production values in the snapshot months written with a point as thousands separator "
-                   "(e.g. '173.037'), read as thousands", n_th)
-            med = pc.groupby("uf")["ratio"].median().round(2).to_dict()
-            ck.add("plants_biomethane_production_vs_capacity", not pc["outside"].any(),
-                   f"{int(pc['outside'].sum())} of {len(pc)} state-months outside ×10 of the output implied by "
-                   f"processed biogas; median produced/implied per state: {med}", med, severity="warn")
+        if cap.exists():
+            prod = cfg.raw_root / bm["production"] if bm.get("production") else None
+            months = [*(bm.get("history") or []), snapshot]
+            snaps = biomethane_snapshots(cap, prod, months)
+            snaps.to_parquet(out_proc / "plants_biomethane_snapshots.parquet")
+            for r in snaps.itertuples():
+                ck.add(f"plants_biomethane_{r.snapshot.replace('/', '_')}", True,
+                       f"{r.plants} plants, {r.authorised_m3d / 1e6:.3f} M m³/d authorised"
+                       + (f", {r.produced_m3d / 1e6:.3f} M m³/d produced" if "produced_m3d" in snaps else ""),
+                       r._asdict())
+            exp = bm.get("expected") or {}
+            cur = snaps[snaps["snapshot"] == snapshot].iloc[0]
+            for k, v in exp.items():
+                if k in cur and pd.notna(cur[k]):
+                    rel = float(cur[k]) / float(v) - 1
+                    ck.add(f"plants_biomethane_{k}_matches_expected", abs(rel) <= float(bm.get("expected_tolerance", 0.02)),
+                           f"{cur[k]:,.0f} vs expected {v:,.0f} ({rel:+.1%})", round(rel, 4), severity="warn")
+            if prod is not None and prod.exists():
+                pc = production_check(cap, prod, factor=10.0)       # a misread separator is a factor of 1,000
+                n_th = int(snaps["production_rows_thousands"].sum()) if "production_rows_thousands" in snaps else 0
+                ck.add("plants_biomethane_production_notation", True,
+                       f"{n_th} production values in the snapshot months written with a point as thousands separator "
+                       "(e.g. '173.037'), read as thousands", n_th)
+                med = pc.groupby("uf")["ratio"].median().round(2).to_dict()
+                ck.add("plants_biomethane_production_vs_capacity", not pc["outside"].any(),
+                       f"{int(pc['outside'].sum())} of {len(pc)} state-months outside ×10 of the output implied by "
+                       f"processed biogas; median produced/implied per state: {med}", med, severity="warn")
 
     # ---- the cross-check: where are the ANP mills in the other registers? ---------------------------------
     regs = spec.get("registers") or {}
@@ -683,15 +1006,16 @@ def build_plants(cfg, ck=None):
                f"{m['within_2km']:.1%} of {len(mills)} operating ANP mills have a {r.get('label', key)} unit within "
                f"2 km ({m['within_10km']:.1%} within 10 km; {len(other)} units)", round(m["within_2km"], 4),
                severity="warn")
-    if match_rows:
+    if write_outputs and match_rows:
         pd.DataFrame(match_rows).to_parquet(out_proc / "plants_register_match.parquet")
 
     out = cfg.data_dir / "interim" / "plants.parquet"
-    out.parent.mkdir(parents=True, exist_ok=True)
     j = j[[c for c in COLUMNS if c in j] + ["municipality_match", "geocode", "cd_rgint", "nm_rgint", "geometry"]]
-    j.to_parquet(out)
-    pd.DataFrame(j.drop(columns="geometry")).to_parquet(out_proc / "plants.parquet")
-    ck.add("plants_written", len(j) > 0, f"{len(j)} rows, {j['site_id'].nunique()} sites", int(len(j)))
+    if write_outputs:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        j.to_parquet(out)
+        pd.DataFrame(j.drop(columns="geometry")).to_parquet(out_proc / "plants.parquet")
+        ck.add("plants_written", len(j) > 0, f"{len(j)} rows, {j['site_id'].nunique()} sites", int(len(j)))
     return j
 
 

@@ -23,6 +23,7 @@ feedstocks:
   PALHA_SOJA:
     label_en: "Soybean straw"
     activity: production_t
+    basis: as_received                       # t residue / t grain (as-received, TS ref 0.84)
     g:     {min: 1.35, ref: 1.40, max: 1.50}   # t residue / t grain
     ts:    {min: 0.80, ref: 0.84, max: 0.88}
     vs_ts: {min: 0.80, ref: 0.85, max: 0.90}
@@ -31,6 +32,7 @@ feedstocks:
   PALHA_MILHO:
     label_en: "Corn stover"
     activity: production_t
+    basis: as_received                       # t residue / t grain (as-received, TS ref 0.82)
     g:     {min: 1.0,  ref: 1.1,  max: 1.2}
     ts:    {min: 0.70, ref: 0.82, max: 0.90}
     vs_ts: {min: 0.78, ref: 0.86, max: 0.92}
@@ -39,6 +41,7 @@ feedstocks:
   PALHA:
     label_en: "Sugarcane straw"
     activity: production_t
+    basis: dry_matter                        # t DRY MATTER / t cane -> TS fixed at 1
     g:     {min: 0.12, ref: 0.14, max: 0.15}   # t DRY MATTER / t cane -> TS fixed at 1
     ts:    {min: 1.0,  ref: 1.0,  max: 1.0}
     vs_ts: {min: 0.72, ref: 0.82, max: 0.92}
@@ -47,6 +50,7 @@ feedstocks:
   CASCA_CAFE:
     label_en: "Coffee husk"
     activity: production_t
+    basis: as_received                       # t / t processed coffee (as-received, TS ref 0.88)
     g:     {min: 1.0,  ref: 1.0,  max: 1.18}   # t / t processed coffee
     ts:    {min: 0.82, ref: 0.88, max: 0.93}
     vs_ts: {min: 0.88, ref: 0.93, max: 0.97}
@@ -55,6 +59,7 @@ feedstocks:
   BAGACO_CITROS:
     label_en: "Citrus pulp (peel + bagasse)"
     activity: production_t
+    basis: wet                               # t wet / t fruit (TS ref 0.18)
     g:     {min: 0.48, ref: 0.50, max: 0.52}   # t wet / t fruit
     ts:    {min: 0.10, ref: 0.18, max: 0.26}
     vs_ts: {min: 0.82, ref: 0.88, max: 0.94}
