@@ -400,6 +400,37 @@ def test_facilities_csv_mapping_sif_anonymisation_and_checks(tmp_path, monkeypat
     assert len(db_df) == 10
 
 
+def test_facilities_csv_accepts_the_web_research_families(tmp_path, monkeypatch):
+    from bbp.config import load_config
+    from bbp.load import prepare_plants
+
+    csv_path = tmp_path / "raw" / "plants" / "instalacoes_biomassa_br.csv"
+    _write_facilities_csv(csv_path)
+    d = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
+    extra = [
+        ("wood_products_pesquisa_web_r4a", "Fabrica de Paineis A", "wood_products", "osb"),
+        ("charcoal_steel_pesquisa_web_r4b", "Siderurgica B", "charcoal_steel", "charcoal_steel_plant"),
+        ("agro_processing_pesquisa_web_r4c", "Racoes C", "agro_processing", "animal_feed"),
+        ("organic_waste_pesquisa_web_r4d", "Compostagem D", "organic_waste", "composting"),
+    ]
+    new = [{**d.iloc[0].to_dict(), "facility_id": fid, "name": name, "family": fam, "subtype": sub,
+            "coord_precision": "municipality_centroid", "source": "pesquisa_web", "source_id": fid}
+           for fid, name, fam, sub in extra]
+    pd.concat([d, pd.DataFrame(new)], ignore_index=True).to_csv(csv_path, index=False)
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BBP_RAW_ROOT", str(tmp_path / "no_legacy_raw"))
+
+    ck = CheckLog("plants")
+    gdf = plants.build_plants(load_config(), ck)
+    assert not ck.failures, [(c.name, c.detail) for c in ck.failures]
+    assert len(gdf) == 14
+    proc = pd.read_parquet(tmp_path / "processed" / "plants.parquet").set_index("plant_id")
+    # A company named on its own website keeps its name; the point is the municipality's.
+    assert proc.loc["agro_processing_pesquisa_web_r4c", "name"] == "Racoes C"
+    assert proc.loc["wood_products_pesquisa_web_r4a", "position_precision"] == "municipality"
+    assert len(prepare_plants(proc.reset_index())) == 14
+
+
 def test_build_plants_falls_back_when_facilities_csv_absent(tmp_path, monkeypatch):
     import geopandas as gpd
     from shapely.geometry import box
