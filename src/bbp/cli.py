@@ -7,15 +7,15 @@
     bbp second-crop [--years 2023 2024] [--grid-only]
     bbp border-share [--years 2024]   crop area near municipal borders (coverage rasters; long, resumable)
     bbp landcover [--years 2024 2025] [--budget 150]
-                                      Fig 1 land-cover display rasters from the 30 m coverage (resumable)
+                                      Fig 2 land-cover display rasters from the 30 m coverage (resumable)
     bbp plants                        processing plants of Brazil in one register (same as bbp run plants)
     bbp reach [--budget 600]          crop area within reach of the plants from the 30 m pixels (long; resumable)
     bbp scale                         the same reach at the pixel, the municipality and the region (MAUP)
     bbp demo                          typology of the regions and the biomethane mandate ruler
     bbp explore [--only x01 x04]      exploratory figures, each element also on its own (data/paper/explore)
     bbp check-factors                 compare conversion_factors.yaml with the CP2b canonical YAML
-    bbp paper [--no-figures]          paper numbers.json, Tables 1–4, Figs 1–9 and S1–S14 (profile `paper`)
-    bbp figures [--only 3 S15]        Figs 1–9 and the supplement (--only: those figures)
+    bbp paper [--no-figures]          paper numbers.json, Tables 1–4, Figs 1–7 and S1–S12 (profile `paper`)
+    bbp figures [--only 3 S9]         Figs 1–7 and the supplement (--only: those figures)
     bbp --profile paper <command>     merge config/profiles/paper.yaml over pipeline.yaml
     bbp load [--yes] [--dry-run]      load data/processed into PostgreSQL/PostGIS (schema bbp) as a new release
     bbp db-status                     list the releases in the database
@@ -152,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--grid-only", action="store_true")
     bsp = sub.add_parser("border-share", help="crop area near municipal borders, from the coverage rasters (long)")
     bsp.add_argument("--years", type=int, nargs="*", help="default: border_share.years in pipeline.yaml")
-    lcp = sub.add_parser("landcover", help="land-cover display rasters of Fig 1 (data/interim/landcover)")
+    lcp = sub.add_parser("landcover", help="land-cover display rasters of Fig 2 (data/interim/landcover)")
     lcp.add_argument("--years", type=int, nargs="*", help="default: paper.fig1.year and its variants")
     lcp.add_argument("--budget", type=float, default=None,
                      help="stop after this many seconds and resume on the next call (default: run to the end)")
@@ -166,9 +166,9 @@ def main(argv: list[str] | None = None) -> int:
     xp.add_argument("--only", nargs="*", help="figure keys, e.g. x01 x04 (default: all)")
     pp = sub.add_parser("paper", help="numbers.json, Tables 1–4 and the figures of the paper")
     pp.add_argument("--no-figures", action="store_true", help="numbers and tables only")
-    fg = sub.add_parser("figures", help="Figs 1–9 and S1–S15 of the paper")
+    fg = sub.add_parser("figures", help="Figs 1–7 and S1–S12 of the paper")
     fg.add_argument("--only", type=lambda s: int(s) if s.isdigit() else s.upper(), nargs="*",
-                    help="figure keys, e.g. 3 4 S15 (default: all)")
+                    help="figure keys, e.g. 3 5 S9 (default: all)")
 
     args = ap.parse_args(argv)
     profile = args.profile or ("paper" if args.command in ("paper", "figures", "landcover", "plants", "reach",
@@ -193,9 +193,21 @@ def main(argv: list[str] | None = None) -> int:
             from bbp.load import describe, is_local, load, resolve_url
 
             url = resolve_url(cfg, args.url, args.target)
-            if not args.yes and not args.dry_run and (args.target == "prod" or not is_local(url)):
+            production = args.target == "prod" or not is_local(url)
+            if production and not args.yes and not args.dry_run:
                 log.error("Refusing to load into %s without --yes (not a local database).", describe(url))
                 return 2
+            if production:
+                from bbp.release import production_problems
+
+                problems = production_problems(cfg.repo_root, cfg.data_dir)
+                for problem in problems:
+                    log.error("Release check: %s", problem)
+                if problems and not args.dry_run:
+                    log.error("Refusing to load into %s: nothing was written.", describe(url))
+                    return 2
+                if problems:
+                    log.warning("Dry run only: the real load would be refused.")
             load(cfg, url, label=args.label, keep=args.keep, full_n1=args.full_n1, compact=not args.full,
                  with_geometry=args.with_geometry, simplify=args.simplify, dry_run=args.dry_run)
             return 0

@@ -28,7 +28,7 @@ def _pct(v, digits=0) -> str:
 
 
 def _fig01(cfg: Config, facts: dict) -> str:
-    """Fig 1 caption from what the figure itself measured (bbp.figures sets data.facts['fig01'])."""
+    """Study-area caption (paper Fig 2) from what the figure itself measured (bbp.figures sets data.facts['fig01'])."""
     spec = cfg.section("paper").get("fig1") or {}
     f = (facts or {}).get(int(spec.get("year", cfg.years[-1]))) or {}
     if not f:
@@ -84,35 +84,36 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
     return {
         # ---- paper ---------------------------------------------------------------------------------------------
         "study_area": _fig01(cfg, facts.get("fig01")),
+        "architecture":
+            "PILAR-2b and the Biomass Brasil Pipeline (bbp) as one line: public sources (MapBiomas, IBGE, plant "
+            "registers, CP2b factors) are read, checked and published by bbp as a versioned release, loaded into "
+            "a database and served by the PILAR-2b Monitor.",
         "workflow":
-            "The open workflow (bbp) drawn as a transit map. Each data family is a line (CP2b factors, MapBiomas "
-            "satellite data, IBGE statistics, plant registers); each stage is a station (round: tabular stage; "
-            "square: 30 m pass, a command of its own whose tables publish releases), with the number of invariant "
-            "checks it runs. The lines flow into one trunk where the families are compared (observed vs declared "
-            "area, H1–H3) and used (demonstration), ending at publish (release, manifest, STAC). Red numbers: what "
-            "the checks caught in the source data, marked where it was caught. Every number in the text comes from numbers.json and the "
-            "check logs written by the same run.",
-        "agreement_scale":
-            f"Do the satellite (MapBiomas) and the statistics (IBGE PAM) agree, and at what scale? (H1), mean "
-            f"{s0}–{s1}. (a) Share of the declared area that lies in units where the two sources are within ±25 % "
-            "of each other (|observed/declared − 1| ≤ 0.25), from the municipality to the state (AMCs, not shown, "
-            "match the municipalities). (b) Ratio of the national totals, observed/declared; grey band: the same "
-            f"±25 %. Units where neither source reaches {min_area:g} ha are not scored; a unit with area in one "
-            "source only counts as disagreeing. Dashed: (semi-)perennials. The share of units within ±25 % is in "
-            "Table 2.",
-        "log_ratio_maps":
-            f"Where the satellite sees more or less than the statistics: observed (MapBiomas) / declared (IBGE PAM) "
-            f"area per municipality, median {s0}–{s1}, for soybean, second-season corn and sugarcane. Grey: the "
-            "two sources agree within ±25 %, as in Fig 3; red: the satellite sees more; blue: less. Hatched or "
-            f"dotted: the crop is reported by one source only. Blank: neither source reaches {min_area:g} ha. "
-            "Below each map: the share of the declared area within ±25 %. The other crops: Fig S15. SIRGAS 2000 / "
+            "What the checks caught in the official sources. The open workflow (bbp) drawn as a transit map: each "
+            "data family is a line (CP2b factors, MapBiomas satellite data, IBGE statistics, plant registers), each "
+            "stage a station (round: tabular stage; square: 30 m pass, a command of its own), with the number of "
+            "invariant checks it runs. Red numbers: what the checks caught, marked where it was caught; every "
+            "number on the figure comes from the check logs of this release.",
+        "monitor":
+            "The PILAR-2b Monitor showing this release, Brasil scope. (a) Soybean area by year from both sources, "
+            "MapBiomas and IBGE PAM, side by side. (b) The municipal map, with the unit and the classification rule "
+            "printed on it. (c) The checks colophon: what bbp checked before it published the release, with the "
+            "release identity.",
+        "agreement":
+            f"The two sources agree in total and diverge by municipality (H1), {s0}–{s1}. (a) Share of the declared "
+            "area that lies in units where observed (MapBiomas) and declared (IBGE PAM) area are within ±25 % of "
+            "each other, from the municipality to the state, and the ratio of the national totals (grey band: the "
+            f"same ±25 %). (b) Where: observed / declared area per municipality, median, for soybean, second-season "
+            "corn and sugarcane; grey: within ±25 %; blue: the satellite sees more; ochre: less. Hatched or "
+            f"dotted: one source only. Blank: neither source reaches {min_area:g} ha. Under each map: the share of "
+            "the declared area within ±25 %. Every crop: Fig S9. Dashed lines: (semi-)perennials. SIRGAS 2000 / "
             "Brazil Polyconic.",
         "h2_drivers":
             f"Why the sources diverge (H2): municipal ln(A_obs/A_dec), {s0}–{s1}, one mixed model per crop "
             "(rows). Left: share of the variance explained by the predictors (marginal R²), by the intermediate "
             "region (random intercept) and left unexplained, and Moran's I of the residuals (queen "
             "contiguity; * p < 0.05). Right: standardised effect of each predictor, change in ln(A_obs/A_dec) per "
-            "standard deviation, in the colours of Fig 4 (red: the satellite sees more; blue: less); faded and "
+            "standard deviation, in the colours of Fig 5 (blue: the satellite sees more; ochre: less); faded and "
             "light: the 95 % confidence interval crosses zero; —: predictor not in the model.",
         "source_vs_factors":
             f"Which matters more for municipal N₁: the area source or the conversion factors? (H3), mean "
@@ -120,13 +121,14 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             "(multiplicative, either direction; municipalities with both > 0), for the typical municipality "
             "(open, median) and the 10 % most divergent (filled, 90th percentile). Grey band: how much N₁ changes "
             "over the literature ranges of all conversion factors jointly (min to max). Right: the two as a "
-            "ratio, area source ÷ factors (Table 4); red where the area source moves N₁ more.",
+            "ratio, area source ÷ factors (Table 4); bold where the area source moves N₁ more.",
         "distance_to_plants":
             f"Crops within reach of existing plants, MapBiomas Collection 11 {year}, 30 m pixels (second-season "
-            "corn: second-crop layer). Top: share of each crop's area by straight-line (great-circle) distance to "
+            "corn: second-crop layer). (a) Share of each crop's area by straight-line (great-circle) distance to "
             "the nearest operating plant that uses it, with the share within 30 km, the median distance and the "
-            "crop area. Bottom: the share within 30 km per municipality, one map per crop–plant pair; dots: "
-            "operating plants. Road distances are longer. The plants by register: Fig S16.",
+            "crop area. (b) The share within 30 km per municipality, one map per crop–plant pair; dots: "
+            "operating plants. Road distances are longer. The same share read at three supports: Fig S10; the "
+            "plants by register: Fig S11.",
         "plants_by_register":
             f"The plants by family and register, over the crops they draw on (MapBiomas Collection 11 {year}); "
             "marker area proportional to capacity; open markers: construction, expansion or inactive.",
@@ -134,7 +136,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             f"The same question read at three supports (MAUP): share of each crop's area within 30 km of a "
             f"paired plant, {year}, measured from the 30 m pixels (reference), from the land of the municipality "
             "and from the land of the intermediate region (a unit's crop is spread like its land: area-fraction "
-            "rule). Right: the region minus the pixel, in percentage points (red: 3 points or more). Other radii "
+            "rule). Right: the region minus the pixel, in percentage points (bold: 3 points or more). Other radii "
             "and the centroid and representative-point rules: table reach_scale of the release.",
         "typology_mandate":
             f"A demonstration. (a) Types of crop composition of the 133 intermediate regions ({year}; centred "
@@ -151,7 +153,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
         # ---- supplement ------------------------------------------------------------------------------------------
         "national_area":
             f"National crop area {p0}–{p1}: observed (MapBiomas Collection 11; second-season corn from the "
-            f"second-crop layer) and declared (IBGE PAM). Shaded: {s0}–{s1}, the years summarised in Figs 3–6.",
+            f"second-crop layer) and declared (IBGE PAM). Shaded: {s0}–{s1}, the years summarised in Figs 5–6.",
         "example_municipalities":
             "Example municipalities on the MapBiomas Collection 11 coverage map (30 m), with the observed and "
             "declared area of the crop. Chosen by rule (fig06_candidates.csv): (a) soybean with intense double "
@@ -159,7 +161,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             "area destined for harvest far exceeds the mapped area, (d) a municipality where the sources agree. "
             "DRAFT: candidates to be confirmed.",
         "state_detail":
-            f"As Fig 4 for São Paulo and Minas Gerais (median {s0}–{s1}): the dashed box on each national map "
+            f"As Fig 5b for São Paulo and Minas Gerais (median {s0}–{s1}): the dashed box on each national map "
             "marks the detail on its right, drawn at its own scale (bar beside it).",
         "rank_shift":
             "Rank correlation (Spearman) of municipal N₁ computed from the two area sources, and the share of "
@@ -169,7 +171,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             f"{s1}; dashed: 1:1. Shading: number of municipalities (log).",
         "ccc_scale":
             f"Lin's concordance correlation coefficient between observed and declared area by scale, mean "
-            f"{s0}–{s1}. It stays near 1 because a few large units dominate it, which is why Fig 3 uses the "
+            f"{s0}–{s1}. It stays near 1 because a few large units dominate it, which is why Fig 5 uses the "
             "share within ±25 % instead.",
         "source_effect_deciles":
             f"Does the area source matter where the potential is? Municipalities ranked by declared N₁ (mean "
@@ -200,7 +202,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             "(quantiles of the municipal density): (a) state, (b) intermediate region, (c) municipality.",
         "n1_hot_spots": _hot_spots(year, facts.get("n1_hot_spots") or {}),
         "log_ratio_maps_all_crops":
-            f"Fig 4 for every crop: observed / declared area per municipality, median {s0}–{s1}, on the same "
+            f"Fig 5b for every crop: observed / declared area per municipality, median {s0}–{s1}, on the same "
             "classes and scale.",
     }
 

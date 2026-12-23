@@ -58,6 +58,60 @@ CROP_SHORT = {"soybean": "Soybean", "corn_2nd": "Corn (2nd season)", "sugarcane"
 PERENNIAL = {"sugarcane", "coffee", "citrus"}
 DECLARED_COLOR = MUTED
 
+# The two area sources keep one fixed pair in every figure: MapBiomas (satellite, observed) blue, IBGE PAM
+# (statistics, declared) ochre; a blue/orange pair stays apart under deuteranopia and protanopia. Diverging
+# observed/declared scales run from the PAM colour (the satellite sees less) through grey (the sources agree)
+# to the MapBiomas colour (the satellite sees more). Everything that is neither a crop nor a source is grey.
+SOURCE_COLORS = {"mapbiomas": "#2f6690", "pam": "#b5731b"}
+AGREE_GREY = "#d6d6d6"
+
+
+def _mix(c: str, t: float, with_: str = "#ffffff") -> str:
+    """`c` mixed with `with_` (t = 0: c, t = 1: with_), as hex."""
+    from matplotlib.colors import to_hex, to_rgb
+
+    a, b = np.array(to_rgb(c)), np.array(to_rgb(with_))
+    return to_hex(a + (b - a) * t)
+
+
+def source_classes() -> list[str]:
+    """Five diverging classes, low to high: PAM strong, PAM light, agree, MapBiomas light, MapBiomas strong."""
+    pam, mb = SOURCE_COLORS["pam"], SOURCE_COLORS["mapbiomas"]
+    return [_mix(pam, 0.0, "#000000"), _mix(pam, 0.5), AGREE_GREY, _mix(mb, 0.5), mb]
+
+
+def source_cmap():
+    """The same diverging scale as a continuous colormap (heat tables)."""
+    from matplotlib.colors import LinearSegmentedColormap
+
+    c = source_classes()
+    return LinearSegmentedColormap.from_list("source_pair", [c[0], c[1], "#f2f2f2", c[3], c[4]])
+
+
+def chart_axes(a, grid: str | None = "y"):
+    """Hairline chart axes: 3–5 solid FAINT gridlines, and the axis line drawn as the first gridline (the same
+    weight, one step darker so it reads as the baseline), never a heavier stroke. Callers set 3–5 ticks."""
+    for side in ("left", "bottom"):
+        a.spines[side].set_linewidth(0.4)
+        a.spines[side].set_color(HAIR)
+    if grid in ("x", "y", "both"):
+        a.grid(axis=grid, color=FAINT, lw=0.4, ls="-")
+    a.tick_params(width=0.4, color=HAIR)
+    return a
+
+
+def release_tag(data_dir: Path) -> str | None:
+    """The identity of the release the figures are drawn from: `bbp <version> · <commit> · <created>` from
+    data/release/manifest.json, or None when no release has been published from this data folder."""
+    from bbp.release import DIRTY, is_dirty, read_current_manifest
+
+    m = read_current_manifest(data_dir)
+    if m is None:
+        return None
+    full = m.get("git_commit") or "no-git"
+    commit = full.removesuffix(DIRTY)[:12] + (DIRTY if is_dirty(full) else "")
+    return f"bbp {m.get('version', '?')} · {commit} · {m.get('created', '?')}"
+
 # Land-cover display groups (bbp.landcover): the paper crops in their crop colours, saturated; natural
 # vegetation, pasture and forest plantation in the MapBiomas Collection 11 legend colours (forest formation,
 # pasture, forest plantation: legend_code_mapbiomas_brazil_collection_11.csv); water and built-up stay light,
@@ -408,16 +462,28 @@ class Canvas:
         return paths
 
     def save(self, folder: Path, name: str, formats=("pdf", "svg", "png", "tif"), dpi: int = 600,
-             panels_dir: Path | None = None, panel_formats=("pdf", "svg", "png")) -> list[Path]:
+             panels_dir: Path | None = None, panel_formats=("pdf", "svg", "png"), release: str | None = None,
+             title: str | None = None) -> list[Path]:
+        """`release` (release_tag) and `title` go into the file metadata: PDF Subject/Keywords, SVG dc:description,
+        PNG text chunks. TIFF carries none (Matplotlib writes no TIFF metadata)."""
         import matplotlib.pyplot as plt
 
         folder.mkdir(parents=True, exist_ok=True)
         paths = []
         if panels_dir is not None:
             self.save_panels(panels_dir, [f for f in panel_formats if f in formats] or ["png"], dpi)
+        rel = release or "no release: drawn from data/processed without data/release/manifest.json"
+        meta = {
+            "pdf": {"Title": title or name, "Subject": f"Release: {rel}", "Keywords": f"bbp-release={rel}",
+                    "Creator": "Biomass Brasil Pipeline (bbp figures)"},
+            "svg": {"Title": title or name, "Description": f"Release: {rel}"},
+            "png": {"Title": title or name, "Description": f"Release: {rel}", "Software": "bbp figures"},
+        }
         for fmt in formats:
             p = folder / f"{name}.{fmt}"
             kw = {"facecolor": "white"}
+            if fmt in meta:
+                kw["metadata"] = meta[fmt]
             if fmt in ("png", "tif", "tiff"):
                 kw["dpi"] = dpi
             if fmt in ("tif", "tiff"):
@@ -459,6 +525,41 @@ def detail_border(a):
 _DEUTAN = np.array([[0.367322, 0.860646, -0.227968],
                     [0.280085, 0.672501, 0.047413],
                     [-0.011820, 0.042940, 0.968881]])
+
+
+_PROTAN = np.array([[0.152286, 1.052583, -0.204868],      # Machado et al. (2009), protanomaly severity 1.0
+                    [0.114503, 0.786281, 0.099216],
+                    [-0.003882, -0.048116, 1.051998]])
+CVD = {"normal": np.eye(3), "deuteranopia": _DEUTAN, "protanopia": _PROTAN}
+
+
+def _lab(rgb_linear: np.ndarray) -> np.ndarray:
+    """CIE L*a*b* (D65) of linear sRGB triples (n × 3)."""
+    m = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
+    xyz = np.clip(rgb_linear, 0, 1) @ m.T / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[:, 1] - 16, 500 * (f[:, 0] - f[:, 1]), 200 * (f[:, 1] - f[:, 2])], axis=1)
+
+
+def palette_distances(colors: dict[str, str]) -> dict[str, tuple[float, str, str]]:
+    """Smallest CIE76 ΔE between any two of `colors` in normal vision and simulated deuteranopia and protanopia:
+    {vision: (ΔE, name, name)}. Below about 10 two colours read as one; then something other than colour must
+    tell them apart (dashes, markers, direct labels)."""
+    from matplotlib.colors import to_rgb
+
+    names = list(colors)
+    lin = _to_linear(np.array([to_rgb(colors[n]) for n in names]) * 255.0)
+    out = {}
+    for vision, mat in CVD.items():
+        lab = _lab(lin @ mat.T)
+        best = (np.inf, "", "")
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                d = float(np.linalg.norm(lab[i] - lab[j]))
+                if d < best[0]:
+                    best = (d, names[i], names[j])
+        out[vision] = best
+    return out
 
 
 def _to_linear(c):

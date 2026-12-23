@@ -137,14 +137,16 @@ a GeoPackage for the latest common year, `manifest.json` (git commit,
 configuration, SHA-256 of every input and output, check summary) and a
 self-contained STAC catalogue (`catalog.json`: one collection, one item per
 file, with size, SHA-256, row count and columns) — ready to deposit on Zenodo/REDU.
+It also copies the manifest to `data/release/manifest.json`, the current release that
+`bbp load`, the figures and `scripts/capture_monitor.py` read.
 
 ## Paper package
 
 ```bash
-bbp paper                      # numbers.json, Tables 1–5, Figs 1–9 + S1–S14, captions (profile `paper`)
+bbp paper                      # numbers.json, Tables 1–5, Figs 1–7 + S1–S12, captions (profile `paper`)
 bbp paper --no-figures         # numbers and tables only
 bbp figures --only 4 5         # selected figures
-bbp landcover [--budget 150]   # Fig 1 land-cover display rasters from the 30 m coverage (once; resumable;
+bbp landcover [--budget 150]   # Fig 2 land-cover display rasters from the 30 m coverage (once; resumable;
                                # bbp figures builds them on first use otherwise)
 bbp run plants                 # processing plants (ANP, CIBiogás, ANEEL, MAPA SIF): one register, checked
 bbp reach [--budget 600]       # crop area within reach of the plants from the 30 m pixels (resumable)
