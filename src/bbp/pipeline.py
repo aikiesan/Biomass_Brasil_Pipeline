@@ -95,8 +95,8 @@ def stage_ingest(cfg: Config, ck: CheckLog, force: bool = False) -> None:
     ck.add("mapbiomas_years", years_present == cfg.years, f"{years_present[0]}–{years_present[-1]}", years_present)
 
     # ---- MapBiomas irrigation systems (H2 predictor) ----------------------------
-    if "mapbiomas_irrigation_xlsx" in cfg.raw["inputs"]:
-        irr_xlsx = cfg.input_path("mapbiomas_irrigation_xlsx")
+    irr_xlsx = cfg.input_path("mapbiomas_irrigation_xlsx") if "mapbiomas_irrigation_xlsx" in cfg.raw["inputs"] else None
+    if irr_xlsx is not None and ck.add("irrigation_file_found", irr_xlsx.is_file(), irr_xlsx.name, severity="warn"):
         out_irr = cfg.out("interim", "mapbiomas_irrigation_municipal.parquet")
         if force or not _is_fresh(out_irr, [irr_xlsx]):
             _write(mapbiomas.read_irrigation_xlsx(irr_xlsx, cfg.years), cfg, "interim",
