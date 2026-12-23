@@ -122,7 +122,7 @@ def _synthetic_area(attrs: pd.DataFrame, *, seed: int, factor: float) -> pd.Data
 
 
 def _synthetic_plants(attrs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Synthetic plants (including one slaughterhouse row that load.py must strip) + snapshots."""
+    """Synthetic plants (including slaughterhouse and dairy rows, which carry no name) + snapshots."""
     plants = pd.DataFrame([
         {
             "plant_id": "suga0000", "site_id": "site0000", "record_id": "anp_ethanol:1",
@@ -195,9 +195,9 @@ def _synthetic_plants(attrs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
             "nm_rgint": "Campinas",
         },
         {
-            # MAPA SIF slaughterhouse: kept on the map, but load.py must blank `name` to NULL
+            # MAPA SIF slaughterhouse: on the map without a name (publish refuses a named one)
             "plant_id": "slaughterhouse_mapa_sif_1001", "site_id": "site0007", "record_id": "sif:0",
-            "family": "slaughterhouse", "subtype": "cattle", "name": "Frigorifico Privado Should Be Blanked",
+            "family": "slaughterhouse", "subtype": "cattle", "name": None,
             "uf": "MG", "municipality": "SynthMun 07", "status": "authorised", "operating": pd.NA,
             "status_reason": "", "lon": -49.55, "lat": -22.35, "capacity": np.nan,
             "capacity_unit": "—", "capacity_note": "BOVINO", "residue_link": "processing",
@@ -206,9 +206,9 @@ def _synthetic_plants(attrs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
             "nm_rgint": "Belo Horizonte",
         },
         {
-            # MAPA SIF dairy: kept on the map, but load.py must blank `name` to NULL
+            # MAPA SIF dairy: on the map without a name
             "plant_id": "dairy_mapa_sif_2002", "site_id": "site0008", "record_id": "sif:1",
-            "family": "dairy", "subtype": "milk_processing", "name": "Laticinio Privado Should Be Blanked",
+            "family": "dairy", "subtype": "milk_processing", "name": None,
             "uf": "MG", "municipality": "SynthMun 08", "status": "authorised", "operating": pd.NA,
             "status_reason": "", "lon": -47.75, "lat": -22.95, "capacity": np.nan,
             "capacity_unit": "—", "capacity_note": "LEITE", "residue_link": "processing",

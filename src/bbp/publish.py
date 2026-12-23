@@ -18,6 +18,7 @@ import pandas as pd
 import bbp
 from bbp.checks import CheckLog
 from bbp.config import Config
+from bbp.monitor import is_sif_mask
 from bbp.release import current_manifest_path
 
 log = logging.getLogger("bbp")
@@ -109,6 +110,11 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
             ck.add(f"release_has_{name}", False, "table missing", severity="warn")
             continue
         df = pd.read_parquet(src)
+        if name == "plants" and "name" in df:
+            named = int(df.loc[is_sif_mask(df), "name"].notna().sum())
+            if not ck.add("release_sif_names_blank", named == 0,
+                          f"{named} MAPA SIF rows with a name" + ("; plants not written" if named else ""), named):
+                continue
         dst = rel / f"{name}.csv.gz"
         df.to_csv(dst, index=False, compression="gzip")
         files[dst.name] = {"rows": len(df), "columns": list(df.columns), "sha256": sha256(dst)}
