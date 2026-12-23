@@ -67,17 +67,17 @@ def _capture(folder, commit, synthetic=False):
 
 def _cfg(tmp_path, commit="abcdef1234567890"):
     cfg = load_config(profile="paper")
-    cfg.raw["data_dir"] = str(tmp_path)
     assert cfg.data_dir == tmp_path
     (tmp_path / "release").mkdir(exist_ok=True)
     (tmp_path / "release" / "manifest.json").write_text(json.dumps({"version": "1", "git_commit": commit}))
     return cfg
 
 
-def test_monitor_figure_needs_the_same_release(tmp_path):
+def test_monitor_figure_needs_the_same_release(tmp_path, monkeypatch):
     import matplotlib.pyplot as plt
 
     fs.setup()
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))                        # the Docker image sets it, and it wins
     cfg = _cfg(tmp_path)
     data = figures._Data(cfg, CheckLog("figures"))
     ck = CheckLog("figures")
