@@ -55,7 +55,8 @@ PAIR_COLOR = {
     "soy_all|biogas": "#7fb3d9", "pasture|slaughterhouse": "#a0784a", "all_crops|biogas": "#555555",
     "all_crops|biomethane": "#b0b0b0",
 }
-PAIR_LS = {"sugarcane|biomass_power|bagasse": (0, (3, 1.2)), "soy_all|biogas": (0, (3, 1.2)),
+PAIR_LS = {"sugarcane|sugarcane_mill": (0, (3.5, 1.4)),        # perennial: dashed, as every perennial line
+           "sugarcane|biomass_power|bagasse": (0, (3, 1.2)), "soy_all|biogas": (0, (3, 1.2)),
            "all_crops|biomethane": (0, (1, 1))}
 LEVEL_STYLE = {"pixel": ("#1a1a1a", "-", "o"), "municipality": ("#c1121f", (0, (3, 1.2)), "s"),
                "intermediate region": ("#6a6a6a", (0, (1, 1)), "^")}
@@ -1422,7 +1423,7 @@ def build(cfg: Config, ck: CheckLog, only: list[str] | None = None) -> list:
 
 
 # ---------------------------------------------------------------------------
-# Fig 7 — crops within reach of existing plants: the five pairs as curves, then where, as maps
+# Paper Fig 7 — crops within reach of existing plants: (a) the five pairs as curves, (b) where, as maps
 # ---------------------------------------------------------------------------
 REACH_PAIRS = ["sugarcane|sugarcane_mill", "corn_2nd|corn_ethanol", "soybean|biodiesel", "all_crops|biogas",
                "all_crops|biomethane"]
@@ -1434,11 +1435,10 @@ REACH_MIN_HA = 500.0                    # municipalities with less of the crop: 
 
 
 def reach_result(ctx: Ctx, host=None):
-    """Fig 7. Top: share of each crop's area by straight-line distance to the nearest operating plant that uses
+    """Paper Fig 7. (a) share of each crop's area by straight-line distance to the nearest operating plant that uses
     it (0–150 km), each curve labelled with its share at 30 km and its median distance. Bottom: the same share at
-    30 km per municipality, one map per pair, with the plants as dots."""
-    from matplotlib import colormaps
-
+    30 km per municipality, one map per pair, with the plants as dots. The share classes are a grey ramp: the
+    colour of a line or map is kept for the crop."""
     from bbp.figures import nice_scale
 
     dist, units = ctx.t("distance"), ctx.t("units")
@@ -1494,18 +1494,17 @@ def reach_result(ctx: Ctx, host=None):
         cv.text(xl + 5.0, yy + 1.0, REACH_TITLE[pair], fontsize=fs.FS_ITEM, fontweight="bold", va="center")
         cv.text(xl + 5.0, yy - 1.5, f"{100 * at:.1f} % · {med:.0f} km   ({tot / 1e6:.2f} Mha)", fontsize=fs.FS_CRED,
                 va="center")
+        ctx.data.facts.setdefault("fig7", {})[pair] = {"share_within_km": round(at, 4), "radius_km": REACH_RADIUS,
+                                                       "median_km": round(med, 1), "crop_area_mha": round(tot / 1e6, 3)}
         ctx.ck.add(f"fig7_{pair}_{REACH_RADIUS:.0f}km", True, f"{at:.1%} within {REACH_RADIUS:.0f} km, median "
                    f"{med:.0f} km, {tot / 1e6:.2f} Mha", at)
-    cv.text(1.0, FH - 0.8, "How much of each crop is within reach of an existing plant", fontsize=fs.FS_LABEL,
-            fontweight="bold", va="top")
+    cv.text(1.0, FH - 0.8, "(a)", fontsize=fs.FS_LABEL, fontweight="bold", va="top")
 
     # ---- the maps: share at 30 km per municipality ---------------------------------------------------------------
-    cmap = colormaps["YlGnBu"]
-    colors = [cmap(v) for v in np.linspace(0.12, 0.95, len(SHARE_LABELS))]
+    colors = [fs._mix("#1a1a1a", t) for t in np.linspace(0.86, 0.0, len(SHARE_LABELS))]   # light to dark grey
     mun = units[(units["level"] == "municipality") & (units["radius_km"] == REACH_RADIUS)]
     g = ctx.g[["geocode", "geometry"]]
-    cv.text(1.0, maps_top + 2.6, f"Where: share of each municipality's crop area within {REACH_RADIUS:.0f} km",
-            fontsize=fs.FS_LABEL, fontweight="bold", va="top")
+    cv.text(1.0, maps_top + 2.6, "(b)", fontsize=fs.FS_LABEL, fontweight="bold", va="top")
 
     def cell(i):
         r, c = divmod(i, ncol)
@@ -1517,7 +1516,7 @@ def reach_result(ctx: Ctx, host=None):
         t = mun[mun["pair"] == pair].assign(geocode=lambda d: d["unit"].astype("int64")).set_index("geocode")
         m = g.assign(share=g["geocode"].map(t["share"]), area=g["geocode"].map(t["crop_area_ha"]).fillna(0))
         little = m["area"] < REACH_MIN_HA
-        m[little].plot(ax=a, color="#f1f1f1", linewidth=0, zorder=1, rasterized=True)
+        m[little].plot(ax=a, color="white", linewidth=0, zorder=1, rasterized=True)
         cls = np.digitize(m.loc[~little, "share"].fillna(0), SHARE_EDGES[1:-1])
         m.loc[~little].plot(ax=a, color=[colors[k] for k in cls], linewidth=0, zorder=1.2, rasterized=True)
         ctx.states.boundary.plot(ax=a, color="#6a6a6a", linewidth=0.2, zorder=3)
@@ -1534,7 +1533,7 @@ def reach_result(ctx: Ctx, host=None):
     rows = [("patch", {"fc": c, "ec": "#7a7a7a"}, lab) for c, lab in zip(colors[::-1], SHARE_LABELS[::-1],
                                                                           strict=True)]
     cv.legend(xl + 2.0, yl + MH + TT - 1.0, [(f"Crop area within {REACH_RADIUS:.0f} km", rows),
-                                             ("", [("patch", {"fc": "#f1f1f1", "ec": "#7a7a7a"},
+                                             ("", [("patch", {"fc": "white", "ec": "#7a7a7a"},
                                                     f"< {REACH_MIN_HA:.0f} ha of the crop"),
                                                    ("dot", (1.8, "white", PLANT_INK, 0.3), "operating plant")])],
               header=None)
@@ -1546,17 +1545,17 @@ def reach_result(ctx: Ctx, host=None):
 
 
 # ---------------------------------------------------------------------------
-# Fig 8 — the same question read at three supports (MAUP), at 30 km, and how the gap closes with the radius
+# Supplement (was Fig 8) — the same question read at three supports (MAUP), at 30 km
 # ---------------------------------------------------------------------------
 MAUP_MARKS = [  # (resolution, rule, label, marker, face, edge, size), drawn back to front
-    ("rgint", "area_fraction", "intermediate region", "^", "#6a6a6a", "#6a6a6a", 4.6),
-    ("municipality", "area_fraction", "municipality", "s", "#c1121f", "#c1121f", 4.2),
+    ("rgint", "area_fraction", "intermediate region", "^", "#a8a8a8", "#a8a8a8", 4.6),
+    ("municipality", "area_fraction", "municipality", "s", "#6a6a6a", "#6a6a6a", 4.2),
     ("pixel", "pixel", "30 m pixel (reference)", "o", "#1a1a1a", "#1a1a1a", 5.0),
 ]
 
 
 def maup_result(ctx: Ctx, host=None):
-    """Fig 8, one chart: the share of each crop within 30 km of a paired plant, read from the 30 m pixels, from the
+    """Supplement, one chart: the share of each crop within 30 km of a paired plant, read from the 30 m pixels, from the
     land of the municipality and from the land of the intermediate region (area-fraction rule), with the gap of
     the region to the pixel on the right. The point rules and the other radii are in
     the text (bbp scale tables)."""
@@ -1584,7 +1583,7 @@ def maup_result(ctx: Ctx, host=None):
         gap = rg - px
         big = abs(gap) >= 0.03
         cv.text(xa + wa + 8.5, y0 + (y + 0.5) * rh, f"{100 * gap:+.1f}".replace("-", "−"), fontsize=fs.FS_ITEM,
-                ha="center", va="center", color=fs.DETAIL if big else fs.INK, fontweight="bold" if big else "normal")
+                ha="center", va="center", color=fs.INK, fontweight="bold" if big else "normal")
     a.set_yticks(ys, [REACH_TITLE[p] for p in pairs], fontsize=fs.FS_ITEM)
     a.tick_params(axis="y", length=0)
     a.set_ylim(-0.6, n - 0.4)
@@ -1603,7 +1602,7 @@ def maup_result(ctx: Ctx, host=None):
         cv.text(kx + 2.6, FH - 2.4, lab, fontsize=fs.FS_CRED, va="center")
         kx += 4.0 + len(lab) * 1.0
     for p in pairs:
-        ctx.ck.add(f"fig8_{p}_30km", True, "pixel {:.1%}, municipality {:.1%}, region {:.1%}".format(
+        ctx.ck.add(f"figS_maup_{p}_30km", True, "pixel {:.1%}, municipality {:.1%}, region {:.1%}".format(
             val.get((p, "pixel", "pixel"), np.nan), val.get((p, "municipality", "area_fraction"), np.nan),
             val.get((p, "rgint", "area_fraction"), np.nan)))
     return cv

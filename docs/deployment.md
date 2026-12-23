@@ -113,11 +113,17 @@ computer, open a tunnel through the SSH port you already use, then load:
 ssh -N -p <ssh-port> -L 5434:localhost:5432 <user>@<vm-host>    # leave it open
 # .env:  BBP_PROD_DATABASE_URL=postgresql://bbp_loader:<pw>@localhost:5434/cp2b_maps
 bbp load --target prod --yes --keep 3
-# or from Docker: ...@host.docker.internal:5434/cp2b_maps
 ```
 
 Port 5434 is deliberate: anything that is not the compose database (5433)
 requires `--yes`, so a tunnel to production can never be written by accident.
+
+Any database that is not local also needs a clean release: `bbp load` refuses when
+`data/release/manifest.json` is missing, when it or the working tree is `-dirty`, or when the
+manifest's commit is not the one checked out. Publish and load from the same clean commit.
+Run this load from the host: the Docker image has no git, so it cannot check the tree and
+is refused. `--dry-run` reports the same problems without loading.
+
 Back up with `pg_dump -n bbp` (or the whole database) from a cron job on the VM.
 
 ## 4. Reading from PILAR-2b

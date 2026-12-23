@@ -1,24 +1,22 @@
 """Figures of the paper in the NIPE cartographic style (bbp.figstyle), at Geocarto sizes.
 
-    bbp figures [--only 1 5]   ->  data/<paper.out_dir>/figures/fig<NN>_<name>.{pdf,svg,png,tif}
-                                   data/<paper.out_dir>/captions.md
+    bbp figures [--only 2 5]   ->  data/<paper.out_dir>/figures/fig<NN>_<name>.{pdf,svg,png,tif}
+                                   data/<paper.out_dir>/captions.md, figure_numbers.{json,md}
 
 Every figure is a millimetre canvas; maps are drawn at a fixed scale (metres per mm) in EPSG:5880 with
-the NIPE strip (north arrow, scale bar, credits) and a structured legend. One figure, one message.
+the NIPE strip (north arrow, scale bar, credits) and a structured legend. One figure, one message. Every
+file names the release it was drawn from (data/release/manifest.json) in its metadata.
 
- 1  study area at three resolutions: MapBiomas land cover (display groups, bbp.landcover), the 133
-    intermediate regions, details with the municipal mesh (NIPE device); variant per year (fig01_..._2025)
- 2  workflow: sources by agency -> stages -> products, and what the invariant checks caught
- 3  national area per crop, observed vs declared, 2008–2024
- 4  agreement vs scale (share within ±25 %, by area and by number of units)                [C1]
- 5  municipal log-ratio maps per crop (one map scale), one-source-only as its own hatched category
- 6  example municipalities on the Col. 11 coverage raster (rule-based candidates)
- 7  H2 variance partition: predictors / intermediate region / residual, Moran's I           [C2]
- 8  H2 standardised effects of the predictors
- 9  H3: municipal source effect against the conversion-factor envelope                     [C3]
-10  C4 (droppable): source effect by decile of municipal N1
-S1  detail of Fig 5 for SP and MG (dashed detail box and connectors);  S2 rank shift;  S3 scatters;
-S4  Lin's CCC vs scale.
+The paper (FOSS4G tool paper): the function that draws each figure keeps its historical name.
+ 1  architecture: one line from the public sources to the Monitor       fig_architecture (not ported yet)
+ 2  the same land at three resolutions                                  fig01_study_area (+ variant per year)
+ 3  what the checks caught in the official sources                      fig02_workflow (reads logs/checks_*.json)
+ 4  the Monitor: two sources side by side, unit and rule on every map   fig_monitor (screenshots)
+ 5  the sources agree in total (a) and diverge by municipality (b)      fig_agreement = fig04 + fig05
+ 6  where the area source weighs more than the factors                  fig09_source_vs_factors
+ 7  residue within reach of plants                                      fig_reach
+S1–S12  supplement: H2 (only with the full predictors), deciles, state detail, rank shift, scatters, CCC,
+        N1 levels and hot spots, all crops' maps, MAUP, plants by register, national area.
 """
 
 from __future__ import annotations
@@ -47,6 +45,7 @@ from bbp.paper import (
     source_effect_by_decile,
     summary_years,
 )
+from bbp.release import is_dirty, read_current_manifest, same_commit
 
 log = logging.getLogger("bbp")
 
@@ -98,13 +97,10 @@ class _Data:
 
 
 def ratio_classes() -> tuple[np.ndarray, list, list[str]]:
-    """log-ratio bin edges, one colour per class (blue: MapBiomas below PAM, red: above, grey: within ±25 %),
-    labels from low to high."""
-    from matplotlib import colormaps
-
+    """log-ratio bin edges, one colour per class from the fixed source pair (ochre, the PAM colour: MapBiomas below
+    PAM; blue, the MapBiomas colour: above; grey: within ±25 %), labels from low to high."""
     edges = np.log(RATIO_EDGES)
-    cmap = colormaps["RdBu_r"]
-    colors = [cmap(0.02), cmap(0.3), "#d6d6d6", cmap(0.7), cmap(0.98)]
+    colors = fs.source_classes()
     labels = ["< −50 %", "−50 to −25 %", "within ±25 %", "+25 to +100 %", "> +100 %"]
     return edges, colors, labels
 
@@ -255,11 +251,10 @@ def _casing(crop: str, lw: float):
     return [pe.Stroke(linewidth=lw + 0.7, foreground=fs.MUTED), pe.Normal()] if crop in fs.LIGHT else None
 
 
-def _chart_axes(cv: Canvas, x, y, w, h, grid_y: bool = False):
+def _chart_axes(cv: Canvas, x, y, w, h, grid_y: bool = False, grid: str | None = None):
+    """Chart axes in the hairline style (figstyle.chart_axes); `grid_y` kept for the older callers."""
     a = cv.ax(x, y, w, h)
-    if grid_y:
-        a.grid(axis="y", color=fs.FAINT, lw=0.4)
-    return a
+    return fs.chart_axes(a, grid=grid or ("y" if grid_y else None))
 
 
 # ---------------------------------------------------------------------------
@@ -863,9 +858,10 @@ def check_counts(cfg: Config) -> dict[str, dict]:
     return out
 
 
-def checks_caught_at(cfg: Config, counts: dict) -> list[tuple[str, str | None]]:
+def checks_caught_at(cfg: Config, counts: dict, logged_only: bool = False) -> list[tuple[str, str | None]]:
     """(text, station) of each item the checks caught, numbers filled from the check logs; the station
-    (`at` in paper.checks_caught) is where Fig 2 marks the item."""
+    (`at` in paper.checks_caught) is where Fig 3 marks the item. `logged_only`: only the items whose numbers come
+    from the check logs (`from`), so the figure carries no number typed into the configuration."""
     import re
 
     def of(stage):
@@ -876,8 +872,9 @@ def checks_caught_at(cfg: Config, counts: dict) -> list[tuple[str, str | None]]:
                 and not c["passed"])
     classes = sum(c["passed"] for n, c in ingest.items() if n.startswith("mapbiomas_class_"))
     guard = [c for n, c in border.items() if "_raster_matches_collection_" in n and c["passed"]]
-    values = {"herd_subsets": {"n": herds}, "class_guard": {"n": classes},
-              "collection_guard": {"value": f"{guard[-1]['value']:.3%}" if guard else "not run"}}
+    values = {"herd_subsets": {"n": herds}, "class_guard": {"n": classes}}
+    if guard:                                  # border_share has not run: the item is left out, not "not run"
+        values["collection_guard"] = {"value": f"{guard[-1]['value']:.3%}"}
     if (c := plants.get("plants_biomethane_production_notation")) is not None:
         values["anp_notation"] = {"n": c["value"]}
     if (c := plants.get("plants_point_in_declared_municipality_anp_biodiesel_plants")) is not None:
@@ -892,6 +889,8 @@ def checks_caught_at(cfg: Config, counts: dict) -> list[tuple[str, str | None]]:
     out = []
     for item in cfg.section("paper").get("checks_caught", []):
         key = item.get("from")
+        if logged_only and not key:
+            continue
         if key and key not in values:          # its stage has not run: leave the item out
             continue
         out.append((item["text"].format(**values.get(key, {})), item.get("at")))
@@ -905,7 +904,10 @@ def checks_caught(cfg: Config, counts: dict) -> list[str]:
 
 # Fig 2 as a transit map: each data family is a line with its own stations (round: tabular stage; square:
 # 30 m pass, the pixel); the lines flow into one trunk where the families are compared, ending at publish.
-LINE_COLORS = {"factors": "#8a8a8a", "satellite": "#3f6b8c", "statistics": "#b07a24", "plants": "#7b4a7e",
+# colour only where it carries the source pair (MapBiomas, PAM); factors and plants are greys told apart by
+# lightness and by their labelled terminals
+LINE_COLORS = {"factors": "#a6a6a6", "satellite": fs.SOURCE_COLORS["mapbiomas"], "statistics": fs.SOURCE_COLORS["pam"],
+               "plants": "#5c5c5c",
                "trunk": "#333333"}
 LINE_LW = 2.6                       # pt
 
@@ -1015,7 +1017,7 @@ def fig02_workflow(cfg: Config, ck: CheckLog, data: _Data, host=None):
     for y, key, head, lines in sources:
         ax.add_patch(Rectangle((x0 - 0.9, y - 1.6), 1.8, 3.2, fc=C[key], ec="none", zorder=5))    # line terminal
         top = y + (len(lines) * 1.95 + 2.4) / 2
-        ax.text(x0 - 2.0, top, head, fontsize=fs.FS_ITEM, fontweight="bold", ha="right", va="top", color=C[key])
+        ax.text(x0 - 2.0, top, head, fontsize=fs.FS_ITEM, fontweight="bold", ha="right", va="top", color=fs.INK)
         ax.text(x0 - 2.0, top - 2.4, "\n".join(lines), fontsize=fs.FS_CRED, ha="right", va="top", color=fs.INK,
                 linespacing=1.12)
 
@@ -1026,7 +1028,7 @@ def fig02_workflow(cfg: Config, ck: CheckLog, data: _Data, host=None):
               **{k: (x + R, y_t + R) for k, x in xs.items()},
               "border_share": (xs["border_share"] + SQ / 2, y_t - SQ / 2 - 1.2),   # its label is above
               **{k: (x0 + 0.9, y + 1.6) for y, k, _, _ in sources}}
-    items = [(t, at) for t, at in checks_caught_at(cfg, counts) if at in corner]
+    items = [(t, at) for t, at in checks_caught_at(cfg, counts, logged_only=True) if at in corner]
     MR = 1.15
 
     def mark(x, y, i):
@@ -1050,7 +1052,7 @@ def fig02_workflow(cfg: Config, ck: CheckLog, data: _Data, host=None):
     pixel(kx + 1.3, ky)
     ax.text(kx + 3.4, ky, "30 m pass (own command)", fontsize=fs.FS_CRED, va="center")
     kx += 27
-    ax.text(kx, ky, "41", fontsize=fs.FS_CRED - 0.4, color="white", fontweight="bold", va="center",
+    ax.text(kx, ky, "n", fontsize=fs.FS_CRED - 0.4, color="white", fontweight="bold", va="center",
             bbox={"boxstyle": "round,pad=0.18,rounding_size=0.25", "fc": fs.INK, "ec": "none"})
     ax.text(kx + 3.2, ky, "invariant checks", fontsize=fs.FS_CRED, va="center")
     kx += 20
@@ -1075,8 +1077,11 @@ def fig02_workflow(cfg: Config, ck: CheckLog, data: _Data, host=None):
             mark(x + MR, y - line_h / 2, i + 1)
             ax.text(x + 2 * MR + 0.9, y, "\n".join(lines), fontsize=fs.FS_CRED, va="top", linespacing=1.15)
             y -= len(lines) * line_h + 0.9
+    data.facts["fig3"] = {"checks_total": total, "checks_failed": failed, "checks_warnings": warns,
+                          "per_stage": {k: v["total"] for k, v in rel.items()},
+                          "caught": [t for t, _ in items]}
     missing = [s for s in [*stages, *passes] if s not in counts]
-    ck.add("fig02_stage_check_counts", not missing, f"no checks file for: {missing}", severity="warn")
+    ck.add("fig3_stage_check_counts", not missing, f"no checks file for: {missing}", severity="warn")
     return cv
 
 
@@ -1117,9 +1122,11 @@ def fig03_national_area(cfg: Config, ck: CheckLog, data: _Data, host=None):
 # ---------------------------------------------------------------------------
 # Fig 4 — agreement vs scale (C1)
 # ---------------------------------------------------------------------------
-def fig04_agreement_scale(cfg: Config, ck: CheckLog, data: _Data, host=None):
-    """H1 in two steps: (a) how much of the declared area sits in units where the two sources agree, from the
-    municipality up to the state; (b) the ratio of the national totals against the same ±25 % band."""
+def fig04_agreement_scale(cfg: Config, ck: CheckLog, data: _Data, host=None, letters: bool = True,
+                          ph: float = 44.0):
+    """H1 in two steps: how much of the declared area sits in units where the two sources agree, from the
+    municipality up to the state, and the ratio of the national totals against the same ±25 % band. In the paper
+    it is the question half of Fig 5 (`letters=False`, shorter `ph`): the maps under it answer where."""
     from matplotlib.ticker import PercentFormatter
 
     ag = data.get("agreement_by_scale")
@@ -1130,9 +1137,11 @@ def fig04_agreement_scale(cfg: Config, ck: CheckLog, data: _Data, host=None):
     m = cur.groupby(["crop", "scale"])["area_share_within_25pct"].mean()
     nat = cur[cur["scale"] == "nation"].groupby("crop")["ratio_total"].mean()
     tol = 0.25
-    FW, FH = fs.FULL_W, 64.0
+    y0 = 11.0
+    FW, FH = fs.FULL_W, y0 + ph + (9.0 if letters else 6.0)
     cv = fs.canvas(FW, FH, host)
-    y0, ph = 11.0, 44.0
+    head_a = "(a) By scale" if letters else "By scale"
+    head_b = "(b) National totals" if letters else "National totals"
 
     # ---- (a) agreement as the scale grows ----------------------------------------------------------------------
     xa, wa = 13.0, 44.0
@@ -1146,18 +1155,19 @@ def fig04_agreement_scale(cfg: Config, ck: CheckLog, data: _Data, host=None):
     a.set_xticks(xs, [SCALE_LABELS[s].replace("Intermediate region", "Intermediate\nregion") for s in scales])
     a.set_xlim(-0.2, len(scales) - 0.8)
     a.set_ylim(0, 1)
+    a.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
     a.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-    a.set_ylabel(f"Declared area in units where the\nsources agree within ±{tol * 100:.0f} %")
+    a.set_ylabel(f"Declared area in units where the\nsources agree within ±{tol * 100:.0f} %" if ph >= 40 else
+                 f"Declared area\nwithin ±{tol * 100:.0f} %")
     fs.direct_labels(a, ends, x_pad=0.25, min_gap=0.062, fontsize=fs.FS_ITEM)
-    cv.text(xa - 11.5, y0 + ph + 1.5, "(a) Zooming out: agreement by scale", fontsize=fs.FS_LABEL,
-            fontweight="bold", va="bottom")
+    cv.text(xa - 11.5, y0 + ph + 1.5, head_a, fontsize=fs.FS_LABEL, fontweight="bold", va="bottom")
     cv.legend(xa + 1.0, y0 + 9.0, [("", [("line", (fs.MUTED, 0.9), "annual crop"),
                                          ("line", (fs.MUTED, 0.9, (0, (3.5, 1.4))), "(semi-)perennial")])],
               header=None)
 
     # ---- (b) Brazil: ratio of the national totals --------------------------------------------------------------
     xb, wb = 98.0, 32.0
-    b = _chart_axes(cv, xb, y0, wb, ph)
+    b = _chart_axes(cv, xb, y0, wb, ph, grid="x")
     rows = list(reversed(crops))
     yb = np.arange(len(rows))
     b.axvspan(1 - tol, 1 + tol, color="#ececec", lw=0, zorder=0)
@@ -1169,22 +1179,31 @@ def fig04_agreement_scale(cfg: Config, ck: CheckLog, data: _Data, host=None):
         b.plot([1.0, r], [i, i], color=fs.CROP_COLORS[c], lw=0.9, zorder=2)
         st = fs.crop_style(c)
         b.plot([r], [i], st["marker"], color=st["color"], ms=3.6, mec=fs.INK, mew=0.3, zorder=3)
-        inside = abs(r - 1) <= tol
+        inside = abs(r - 1) <= tol            # outside the band: bold ink (text never takes a series colour)
         b.text(r + (0.035 if r >= 1 else -0.035), i, f"{r:.2f}", fontsize=fs.FS_CRED, va="center",
-               ha="left" if r >= 1 else "right", color=fs.INK if inside else fs.DETAIL,
-               fontweight="normal" if inside else "bold")
+               ha="left" if r >= 1 else "right", color=fs.INK, fontweight="normal" if inside else "bold")
     b.set_yticks(yb, [fs.label(c) for c in rows], fontsize=fs.FS_ITEM)
     b.tick_params(axis="y", length=0)
     b.set_ylim(-0.6, len(rows) + 0.15)
-    b.set_xlim(0.45, 1.55)
-    b.set_xticks([0.5, 0.75, 1.0, 1.25, 1.5], ["0.5", "0.75", "1", "1.25", "1.5"])
+    b.spines["left"].set_visible(False)
+    # a ratio axis centred on 1 (the stems start at 1, not 0); it widens to every value, and says where it is cut
+    vals = np.array([nat.get(c, np.nan) for c in rows], float)
+    lo = min(0.5, float(np.nanmin(vals)) - 0.1) if np.isfinite(vals).any() else 0.5
+    hi = max(1.5, float(np.nanmax(vals)) + 0.15) if np.isfinite(vals).any() else 1.5
+    b.set_xlim(lo - 0.05, hi + 0.05)
+    ticks = [t for t in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0) if lo - 0.05 <= t <= hi + 0.05]
+    b.set_xticks(ticks, [f"{t:g}" for t in ticks])
     b.set_xlabel("Observed / declared area, Brazil")
+    b.text(1.0, 1.0, f"axis cut at {lo - 0.05:.2f}", transform=b.transAxes, fontsize=fs.FS_CRED, color=fs.MUTED,
+           ha="right", va="bottom")
     b.text(1.0, len(rows) - 0.4, f"agree within ±{tol * 100:.0f} %", fontsize=fs.FS_CRED, color=fs.MUTED,
            ha="center", va="center")
-    cv.text(xb - 18.0, y0 + ph + 1.5, "(b) Brazil: the national totals", fontsize=fs.FS_LABEL, fontweight="bold",
-            va="bottom")
+    cv.text(xb - 18.0, y0 + ph + 1.5, head_b, fontsize=fs.FS_LABEL, fontweight="bold", va="bottom")
     outside = [c for c in crops if np.isfinite(nat.get(c, np.nan)) and abs(nat[c] - 1) > tol]
-    ck.add("fig03_national_ratio", bool(len(nat)), f"outside ±{tol * 100:.0f} % nationally: {outside}", outside)
+    data.facts["fig5a"] = {"agreement_by_scale": {f"{c}|{s}": round(float(m.get((c, s), np.nan)), 4)
+                                                  for c in crops for s in scales},
+                           "national_ratio": {c: round(float(nat[c]), 4) for c in crops if c in nat.index}}
+    ck.add("fig5a_national_ratio", bool(len(nat)), f"outside ±{tol * 100:.0f} % nationally: {outside}", outside)
     return cv
 
 
@@ -1232,7 +1251,12 @@ def fig05_log_ratio_maps(cfg: Config, ck: CheckLog, data: _Data, host=None, crop
         if np.isfinite(share.get(c, np.nan)):
             cv.text(x + 0.5, y + 0.6, f"{share[c] * 100:.0f} % of area\nwithin ±25 %", fontsize=fs.FS_CRED,
                     color=fs.MUTED, va="bottom", linespacing=1.1)
-        ck.add(f"fig05_{c}_has_municipalities", len(lr) > 0, f"{len(lr)} municipalities scored", len(lr),
+        cls = classify(lr, edges)
+        data.facts.setdefault("fig5b", {})[c] = {
+            "municipalities_scored": int(len(lr)),
+            "area_share_within_25pct": round(float(share.get(c, np.nan)), 4),
+            "municipalities_by_class": {str(k): int(v) for k, v in cls.value_counts().sort_index().items()}}
+        ck.add(f"fig5b_{c}_has_municipalities", len(lr) > 0, f"{len(lr)} municipalities scored", len(lr),
                severity="warn")
     # the legend band under the maps: legend on the left, north arrow and scale bar on the right
     _ratio_legend(cv, 1.0, LB - 1.0, years, min_area)
@@ -1240,7 +1264,7 @@ def fig05_log_ratio_maps(cfg: Config, ck: CheckLog, data: _Data, host=None, crop
     cv.scale(FW - 24.0, LB - 9.2, S, seg_km=1000, n=1, compact=True)
     cv.text(FW - 1.0, 0.6, f"SIRGAS 2000 / Brazil Polyconic. {DATA_CREDIT}. {fs.CREDIT_CARTO}", fontsize=fs.FS_CRED,
             color=fs.MUTED, ha="right", va="bottom")
-    ck.add("fig05_scale", True, f"{S:,.0f} m per mm", S)
+    ck.add("fig5b_scale", True, f"{S:,.0f} m per mm", S)
     return cv
 
 
@@ -1585,7 +1609,7 @@ def fig09_source_vs_factors(cfg: Config, ck: CheckLog, data: _Data, host=None):
     FW, FH = fs.FULL_W, y0 + n * rh + 12.0
     cv = fs.canvas(FW, FH, host)
     xa, wa = 22.0, 82.0
-    a = _chart_axes(cv, xa, y0, wa, n * rh)
+    a = _chart_axes(cv, xa, y0, wa, n * rh, grid="x")
     ys = np.arange(n)[::-1]
     xmax = float(m.loc[crops, ["source_p90_abs_log", "factor_envelope_log"]].max().max()) * 1.06
     for y, c in zip(ys, crops, strict=True):
@@ -1601,7 +1625,6 @@ def fig09_source_vs_factors(cfg: Config, ck: CheckLog, data: _Data, host=None):
     a.spines["left"].set_visible(False)
     a.set_ylim(-0.6, n - 0.4)
     a.set_xlim(0, xmax)
-    a.grid(axis="x", color=fs.FAINT, lw=0.4, zorder=0)
     _factor_axis(a, "x", 0, xmax, "How much municipal N$_1$ changes (×, either direction)")
 
     # right: the comparison as numbers, area source ÷ factors
@@ -1614,11 +1637,11 @@ def fig09_source_vs_factors(cfg: Config, ck: CheckLog, data: _Data, host=None):
         yc = y0 + (n - 1 - i + 0.5) * rh
         for x, v in ((xr0, m.loc[c, "source_median_abs_log"]), (xr1, m.loc[c, "source_p90_abs_log"])):
             r = v / m.loc[c, "factor_envelope_log"]
-            cv.text(x, yc, f"{r:.2f}".replace(".", "."), fontsize=fs.FS_ITEM, ha="center", va="center",
-                    color=fs.DETAIL if r > 1 else fs.INK, fontweight="bold" if r > 1 else "normal")
+            cv.text(x, yc, f"{r:.2f}", fontsize=fs.FS_ITEM, ha="center", va="center", color=fs.INK,
+                    fontweight="bold" if r > 1 else "normal")
 
-    cv.text((xr0 + xr1) / 2, y0 - 1.5, "red: > 1, the area\nsource moves N$_1$ more\nthan the factors",
-            fontsize=fs.FS_CRED, ha="center", va="top", color=fs.DETAIL, linespacing=1.15)
+    cv.text((xr0 + xr1) / 2, y0 - 1.5, "bold: > 1, the area\nsource moves N$_1$ more\nthan the factors",
+            fontsize=fs.FS_CRED, ha="center", va="top", color=fs.MUTED, linespacing=1.15)
     # key on top, read as a sentence
     ky, kx = FH - 2.2, xa
     cv.ov.plot([kx + 1.2], [ky], "o", ms=4.0, mfc="white", mec=fs.INK, mew=1.1)
@@ -1632,7 +1655,13 @@ def fig09_source_vs_factors(cfg: Config, ck: CheckLog, data: _Data, host=None):
     cv.text(kx + 4.2, ky2, "what the conversion factors alone can change (min to max)", fontsize=fs.FS_CRED,
             va="center")
     ratio = (m.loc[crops, "source_median_abs_log"] / m.loc[crops, "factor_envelope_log"])
-    ck.add("fig09_median_below_envelope", bool((ratio < 1).all()),
+    p90r = (m.loc[crops, "source_p90_abs_log"] / m.loc[crops, "factor_envelope_log"])
+    data.facts["fig6"] = {c: {"median_x": round(float(np.exp(m.loc[c, "source_median_abs_log"])), 3),
+                              "p90_x": round(float(np.exp(m.loc[c, "source_p90_abs_log"])), 3),
+                              "factor_envelope_x": round(float(np.exp(m.loc[c, "factor_envelope_log"])), 3),
+                              "median_over_factors": round(float(ratio[c]), 3),
+                              "p90_over_factors": round(float(p90r[c]), 3)} for c in crops}
+    ck.add("fig6_median_below_envelope", bool((ratio < 1).all()),
            f"typical source effect / factor envelope: {ratio.min():.2f}–{ratio.max():.2f}", severity="warn")
     return cv
 
@@ -1981,6 +2010,7 @@ def _explore(name: str, **kw):
     return draw
 
 
+H2_REQUIRED = ["border_share_1km", "log_landsat_valid_obs"]     # coverage rasters 2020–2024 + GEE export
 HEAT_PREDICTOR = {"log_mun_area_ha": "Municipal\narea", "crop_share": "Crop\nshare", "log_double_crop": "Double\ncropping",
                   "irrigated_share": "Irrigated\nshare", "border_share_1km": "Near a\nborder",
                   "log_landsat_valid_obs": "Clear\nLandsat obs."}
@@ -1993,16 +2023,21 @@ def _group_head(cv: Canvas, x0: float, x1: float, y: float, text: str):
 
 
 def fig_h2(cfg: Config, ck: CheckLog, data: _Data, host=None):
-    """Fig 5, one row per crop read across: (a) what explains the divergence (variance shares of the mixed model
-    and Moran's I of its residuals), (b) what each predictor does (standardised effects as a heat table, in the
-    colours of Fig 4: red, the satellite sees more; blue, less; faded where the 95 % interval crosses zero)."""
-    from matplotlib import colormaps
+    """Supplement (H2), one row per crop read across: (a) what explains the divergence (variance shares of the
+    mixed model and Moran's I of its residuals), (b) what each predictor does (standardised effects as a heat table,
+    on the source pair of Fig 5: blue, the satellite sees more; ochre, less; faded where the 95 % interval crosses
+    zero). Drawn only when the model has every predictor (H2_REQUIRED: the 30 m border share from the coverage
+    rasters and the Landsat valid observations from the GEE export); otherwise H2 stays in the text."""
     from matplotlib.colors import Normalize
     from matplotlib.patches import Rectangle
 
     fit, moran, coefs = data.get("h2_model_fit"), data.get("h2_moran"), data.get("h2_mixed_effects")
-    if not ck.add("fig05_h2_tables", fit is not None and moran is not None and coefs is not None, "H2 tables",
+    if not ck.add("figS_h2_tables", fit is not None and moran is not None and coefs is not None, "H2 tables",
                   severity="warn"):
+        return None
+    missing = [p for p in H2_REQUIRED if p not in set(coefs["term"])]
+    if not ck.add("figS_h2_full_predictors", not missing, f"H2 fitted without {missing}: figure left out, H2 "
+                  "stays in the text", missing, severity="warn"):
         return None
     crops = [c for c in cfg.crops if c in set(fit["crop"])]
     preds = [p for p in NUMERIC if p in set(coefs["term"])]
@@ -2060,7 +2095,7 @@ def fig_h2(cfg: Config, ck: CheckLog, data: _Data, host=None):
     cw = (FW - 1.0 - xb) / len(preds)
     sub = coefs[coefs["term"].isin(preds)]
     span = float(np.ceil(sub["estimate"].abs().max() * 10) / 10) or 0.5
-    cmap, norm = colormaps["RdBu_r"], Normalize(-span, span)
+    cmap, norm = fs.source_cmap(), Normalize(-span, span)
     for j, p in enumerate(preds):
         cv.text(xb + (j + 0.5) * cw, top + 1.0, HEAT_PREDICTOR.get(p, p), fontsize=fs.FS_CRED, ha="center",
                 va="bottom", linespacing=1.1)
@@ -2091,7 +2126,7 @@ def fig_h2(cfg: Config, ck: CheckLog, data: _Data, host=None):
             ha="center", va="top", color=fs.MUTED)
     _group_head(cv, xb, FW - 1.0, FH - 0.8, "What each predictor does")
     strongest = sub.loc[sub["estimate"].abs().idxmax()]
-    ck.add("fig05_strongest_effect", True, f"{strongest['crop']} × {strongest['term']}: {strongest['estimate']:+.2f}",
+    ck.add("figS_h2_strongest_effect", True, f"{strongest['crop']} × {strongest['term']}: {strongest['estimate']:+.2f}",
            float(strongest["estimate"]))
     return cv
 
@@ -2103,32 +2138,119 @@ def fig_reach(cfg: Config, ck: CheckLog, data: _Data, host=None):
     return explore.reach_result(data.explore(), host=host)
 
 
-def fig_typology_mandate(cfg: Config, ck: CheckLog, data: _Data, host=None):
-    from bbp import explore
+# ---------------------------------------------------------------------------
+# Fig 1 — architecture: one line from the public sources to the Monitor
+# ---------------------------------------------------------------------------
+def fig_architecture(cfg: Config, ck: CheckLog, data: _Data, host=None):
+    """Paper Fig 1, already drawn for the manuscript by a stand-alone script (fig_architecture.py). That script
+    has not been ported into bbp yet: until it is, the figure is left out of the run with a warning, and the
+    numbering of the others does not move."""
+    ck.add("fig1_architecture_ported", False, "fig_architecture.py not ported into bbp yet: figure left out",
+           severity="warn")
+    return None
 
-    return explore.typology_mandate(data.explore(), host=host)
+
+# ---------------------------------------------------------------------------
+# Fig 4 — the Monitor: screenshots of the live PILAR-2b /map, Brasil scope, the same release
+# ---------------------------------------------------------------------------
+MONITOR_PANELS = {"a": "series", "b": "map", "c": "colophon"}
 
 
-# the paper: one figure per conclusion step (outline v3); the supplement holds the rest
-FIGURES = {1: ("study_area", fig01_study_area), 2: ("workflow", fig02_workflow),
-           3: ("agreement_scale", fig04_agreement_scale), 4: ("log_ratio_maps", fig05_log_ratio_maps),
-           5: ("h2_drivers", fig_h2), 6: ("source_vs_factors", fig09_source_vs_factors),
-           7: ("distance_to_plants", fig_reach), 8: ("maup_access", _explore("maup_result")),
-           9: ("typology_mandate", fig_typology_mandate)}
-# other renderings of a figure, drawn after it (only when their inputs exist), e.g. Fig 1 for 2025
-VARIANTS = {1: lambda cfg: [int(y) for y in _fig1_spec(cfg).get("variants") or []]}
-SUPPLEMENT = {"S1": ("national_area", fig03_national_area), "S2": ("example_municipalities", fig06_examples),
+def monitor_dir(cfg: Config) -> Path:
+    """Where scripts/capture_monitor.py writes the cropped screenshots and their capture.json."""
+    return out_dir(cfg) / "monitor"
+
+
+def fig_monitor(cfg: Config, ck: CheckLog, data: _Data, host=None):
+    """Paper Fig 4: the PILAR-2b Monitor showing this release. (a) the series panel for soybean with both
+    sources, (b) the municipal map with its unit and rule label, (c) the checks colophon. Each panel is a crop
+    of a screenshot (1600 × 1000 viewport, device scale 2) taken by scripts/capture_monitor.py; the figure is
+    left out unless the capture says it was taken from production, not from fixtures, and its release commit is
+    the commit of data/release/manifest.json, built from a clean tree. Layout: the map is the main panel (right, largest); the series and
+    the colophon are smaller panels stacked on the left, read a, b, c."""
+    from PIL import Image
+
+    folder = monitor_dir(cfg)
+    meta_p = folder / "capture.json"
+    if not ck.add("fig4_capture", meta_p.exists(), f"{meta_p} (run scripts/capture_monitor.py)", severity="warn"):
+        return None
+    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+    paths = {k: folder / f"{k}_{v}.png" for k, v in MONITOR_PANELS.items()}
+    if not ck.add("fig4_panels", all(p.exists() for p in paths.values()),
+                  ", ".join(p.name for p in paths.values() if not p.exists()) or "a, b, c", severity="warn"):
+        return None
+    if not ck.add("fig4_not_fixtures", not meta.get("synthetic", True) and not meta.get("fixtures", True),
+                  f"captured from {meta.get('url')}"):
+        return None
+    local = (read_current_manifest(cfg.data_dir) or {}).get("git_commit")
+    shown = meta.get("git_commit")
+    if not ck.add("fig4_clean_release", not is_dirty(local) and not is_dirty(shown),
+                  f"Monitor shows {shown!r}; local release {local!r}"):
+        return None
+    if not ck.add("fig4_same_release", same_commit(local, shown), f"Monitor shows {shown!r} ({meta.get('release_label')}); "
+                  f"local release {local!r}"):
+        return None
+    ims = {k: Image.open(p).convert("RGB") for k, p in paths.items()}
+    asp = {k: im.width / im.height for k, im in ims.items()}
+
+    FW, gap, head = fs.FULL_W, 3.0, 4.0
+    wl = 44.0                                             # left column: (a) and (c), smaller, another kind
+    wr = FW - wl - gap                                    # right: (b), the main panel
+    ha, hc, hb = wl / asp["a"], wl / asp["c"], wr / asp["b"]
+    left_h = head + ha + gap + head + hc
+    FH = max(left_h, head + hb) + 0.5
+    if FH > fs.MAX_H:                                     # shrink everything to the height limit
+        k = (fs.MAX_H - 0.5 - 2 * head - gap) / (FH - 0.5 - 2 * head - gap)
+        ha, hc, hb = ha * k, hc * k, hb * k
+        wl, wr = wl * k, wr * k
+        FH = fs.MAX_H
+    cv = fs.canvas(FW, FH, host)
+
+    def place(key, x, y_top, w, h):
+        cv.text(x, y_top, f"({key})", fontsize=fs.FS_LABEL, fontweight="bold", va="top")
+        a = cv.ax(x, y_top - head - h, w, h)
+        a.imshow(ims[key], interpolation="lanczos", aspect="auto")
+        a.set_axis_off()
+        cv.panel(MONITOR_PANELS[key], x, y_top - head - h, x + w, y_top)
+        dpi = ims[key].width / (w / 25.4)
+        ck.add(f"fig4{key}_print_dpi", dpi >= 300, f"{dpi:.0f} dpi at {w:.1f} mm", round(dpi), severity="warn")
+
+    place("a", 0.0, FH, wl, ha)
+    place("c", 0.0, FH - head - ha - gap, wl, hc)
+    place("b", FW - wr, FH, wr, hb)
+    data.facts["fig4"] = {k: meta.get(k) for k in ("url", "release_label", "git_commit", "captured_at",
+                                                   "viewport", "device_scale_factor")}
+    return cv
+
+
+# ---------------------------------------------------------------------------
+# Fig 5 — the sources agree in total (a) and diverge by municipality (b)
+# ---------------------------------------------------------------------------
+def fig_agreement(cfg: Config, ck: CheckLog, data: _Data, host=None):
+    """Paper Fig 5, one canvas: (a) asks the question (agreement by scale and the national totals, kept short),
+    (b) answers where (the municipal maps, the main panel)."""
+    st = fs.Stack(gap=3.0, ck=ck)
+    st.add("a", lambda h: fig04_agreement_scale(cfg, ck, data, host=h, letters=False, ph=30.0), head="(a)")
+    st.add("b", lambda h: fig05_log_ratio_maps(cfg, ck, data, host=h), head="(b)")
+    return st.draw()
+
+
+# The paper (FOSS4G tool paper, Geocarto International): one message per figure; the supplement holds the
+# rest. The biomethane figures (typology and mandate, mill catchments, registers) belong to the methods paper
+# and are drawn by `bbp explore`, not here.
+FIGURES = {1: ("architecture", fig_architecture), 2: ("study_area", fig01_study_area),
+           3: ("workflow", fig02_workflow), 4: ("monitor", fig_monitor), 5: ("agreement", fig_agreement),
+           6: ("source_vs_factors", fig09_source_vs_factors), 7: ("distance_to_plants", fig_reach)}
+# other renderings of a figure, drawn after it (only when their inputs exist), e.g. the study area for 2025
+VARIANTS = {2: lambda cfg: [int(y) for y in _fig1_spec(cfg).get("variants") or []]}
+SUPPLEMENT = {"S1": ("h2_drivers", fig_h2), "S2": ("source_effect_deciles", fig10_source_effect_deciles),
               "S3": ("state_detail", figS1_state_detail), "S4": ("rank_shift", figS2_rank_shift),
               "S5": ("scatters", figS3_scatters), "S6": ("ccc_scale", figS4_ccc_scale),
-              "S7": ("source_effect_deciles", fig10_source_effect_deciles),
-              "S8": ("sp_mills_catchments", _explore("x02_sp_mills")),
-              "S9": ("mill_catchments", _explore("x03_mill_catchments")),
-              "S10": ("regions_within_reach", _explore("x06_regions")),
-              "S11": ("region_typology", _explore("x07_typology")),
-              "S12": ("registers_biomethane", _explore("x08_registers")),
-              "S13": ("n1_by_level", figS_n1_levels), "S14": ("n1_hot_spots", figS_hot_spots),
-              "S15": ("log_ratio_maps_all_crops", figS_log_ratio_maps_all),
-              "S16": ("plants_by_register", _explore("x01_plants"))}
+              "S7": ("n1_by_level", figS_n1_levels), "S8": ("n1_hot_spots", figS_hot_spots),
+              "S9": ("log_ratio_maps_all_crops", figS_log_ratio_maps_all),
+              "S10": ("maup_access", _explore("maup_result")),
+              "S11": ("plants_by_register", _explore("x01_plants")),
+              "S12": ("national_area", fig03_national_area)}
 
 
 def file_name(key) -> str:
@@ -2146,9 +2268,24 @@ def build(cfg: Config, ck: CheckLog, only: list[int | str] | None = None) -> lis
     folder = out_dir(cfg) / "figures"
     formats = spec.get("figure_formats", ["pdf", "svg", "png", "tif"])
     dpi = int(spec.get("dpi", 600))
+    for pname, pal in (("source_pair", fs.SOURCE_COLORS),
+                       ("source_classes", dict(zip(["pam", "pam_light", "agree", "mb_light", "mb"],
+                                                   fs.source_classes(), strict=True))),
+                       ("crops", fs.CROP_COLORS)):
+        dist = fs.palette_distances(pal)
+        worst = min(dist.items(), key=lambda kv: kv[1][0])
+        # crops below 10 are told apart by markers and dashes as well (figstyle.crop_line), so only a warning
+        ck.add(f"palette_{pname}_cvd", worst[1][0] >= 10.0, "min ΔE " + "; ".join(
+            f"{v}: {d:.1f} ({a}/{b})" for v, (d, a, b) in dist.items()), round(worst[1][0], 1),
+            severity="warn" if pname == "crops" else "error")
     data = _Data(cfg, ck)
-    keys = [k for k in [*FIGURES, *SUPPLEMENT] if not only or k in only]       # only: 3, "S15", ...
+    release = fs.release_tag(cfg.data_dir)
+    ck.add("figures_release", release is not None, release or "no data/release/manifest.json: run bbp publish "
+           "first, so every figure names the release it was drawn from (the files say so in their metadata)",
+           release, severity="warn")
+    keys = [k for k in [*FIGURES, *SUPPLEMENT] if not only or k in only]       # only: 3, "S9", ...
     written = []
+    sizes: dict[str, tuple[float, float]] = {}
     for key in keys:
         name, func = FIGURES.get(key) or SUPPLEMENT[key]
         variants = VARIANTS.get(key, lambda c: [])(cfg)
@@ -2167,7 +2304,9 @@ def build(cfg: Config, ck: CheckLog, only: list[int | str] | None = None) -> lis
             ck.add(f"{tag}_final_size", cv.fw <= 132.5 and cv.fh <= fs.MAX_H, f"{cv.fw:.1f} × {cv.fh:.1f} mm",
                    [round(cv.fw, 1), round(cv.fh, 1)], severity="warn")
             stem = file_name(key) + (f"_{variant}" if variant else "")
-            paths = cv.save(folder, stem, formats, dpi, panels_dir=out_dir(cfg) / "panels" / stem)
+            paths = cv.save(folder, stem, formats, dpi, panels_dir=out_dir(cfg) / "panels" / stem, release=release,
+                            title=f"Figure {key}: {name.replace('_', ' ')}")
+            sizes[stem] = (round(cv.fw, 1), round(cv.fh, 1))
             ck.add(f"{tag}_written", all(p.stat().st_size > 0 for p in paths), ", ".join(p.name for p in paths))
             if spec.get("legibility_check", True):
                 for p in paths:
@@ -2187,4 +2326,27 @@ def build(cfg: Config, ck: CheckLog, only: list[int | str] | None = None) -> lis
         ck.add("figures_stale_removed", True, f"{len(stale)} files, {len(stale_panels)} panel folders of figures "
                "not in this run", len(stale), severity="warn")
     write_captions(cfg, data, out_dir(cfg) / "captions.md")
+    write_figure_numbers(out_dir(cfg), release, sizes, data.facts)
     return written
+
+
+def write_figure_numbers(folder: Path, release: str | None, sizes: dict, facts: dict) -> Path:
+    """figure_numbers.json and .md: the final size of each figure (mm) and the numbers each one shows, as the
+    figure functions computed them from the release tables and check logs, for pasting into the text."""
+    payload = {"release": release, "sizes_mm": sizes, "numbers": facts}
+    (folder / "figure_numbers.json").write_text(json.dumps(payload, indent=1, ensure_ascii=False, default=str),
+                                                encoding="utf-8")
+    lines = ["# Numbers shown on the figures", "", f"Release: {release or '(none: no data/release/manifest.json)'}",
+             "", "| Figure file | Width (mm) | Height (mm) |", "|---|---:|---:|"]
+    lines += [f"| {k} | {w:.1f} | {h:.1f} |" for k, (w, h) in sizes.items()]
+    heads = {"fig01": "Fig 2 (study area)", "fig3": "Fig 3 (checks)", "fig4": "Fig 4 (Monitor)",
+             "fig5a": "Fig 5a (agreement)", "fig5b": "Fig 5b (municipal maps)", "fig6": "Fig 6 (source vs factors)",
+             "fig7": "Fig 7 (reach)"}
+    for fig, vals in facts.items():
+        lines += ["", f"## {heads.get(fig, fig)}", "", "| Key | Value |", "|---|---|"]
+        flat = pd.json_normalize(vals, sep=" · ").iloc[0] if isinstance(vals, dict) else pd.Series({"value": vals})
+        lines += [f"| {k} | {v} |" for k, v in flat.items()]
+    p = folder / "figure_numbers.md"
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log.info("  wrote %s", p)
+    return p

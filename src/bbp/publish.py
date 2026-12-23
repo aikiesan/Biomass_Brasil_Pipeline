@@ -18,6 +18,7 @@ import pandas as pd
 import bbp
 from bbp.checks import CheckLog
 from bbp.config import Config
+from bbp.release import current_manifest_path
 
 log = logging.getLogger("bbp")
 
@@ -154,6 +155,12 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
     from bbp.stac import write_catalog
 
     write_catalog(cfg, rel, manifest, ck)
+
+    # last, so data/release/manifest.json only ever names a release that was written completely
+    current = current_manifest_path(cfg.data_dir)
+    partial = current.with_suffix(".json.tmp")
+    shutil.copyfile(rel / "manifest.json", partial)
+    partial.replace(current)
     log.info("Release written to %s", rel)
     return rel
 

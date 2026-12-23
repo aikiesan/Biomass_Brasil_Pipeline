@@ -28,7 +28,7 @@ def test_every_figure_has_a_caption_and_a_unique_file():
     names = [(figures.FIGURES.get(k) or figures.SUPPLEMENT[k])[0] for k in keys]
     assert len(set(names)) == len(names)
     assert not [n for n in names if n not in caps], "figures without a caption"
-    assert list(figures.FIGURES) == list(range(1, 10))                     # nine figures in the paper
+    assert list(figures.FIGURES) == list(range(1, 8))                      # seven figures in the paper
     assert len({figures.file_name(k) for k in keys}) == len(keys)
 
 

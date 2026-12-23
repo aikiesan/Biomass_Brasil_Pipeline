@@ -60,10 +60,10 @@ def test_fig01_draws_the_land_cover_and_its_variant(run, tmp_path):
     cfg.raw["paper"]["figure_formats"] = ["png"]
     cfg.raw["paper"]["dpi"] = 60
     ck = CheckLog("figures")
-    written = figures.build(cfg, ck, only=[1])
+    written = figures.build(cfg, ck, only=[2])                            # the study area is paper Fig 2
     assert not ck.failures, [(c.name, c.detail) for c in ck.failures]
     names = sorted(p.name for p in written)
-    assert names == ["fig01_study_area.png", "fig01_study_area_2025.png"]
+    assert names == ["fig02_study_area.png", "fig02_study_area_2025.png"]
     passed = {c.name for c in ck.checks if c.passed}
     assert {"fig01_landcover_2024", "fig01_landcover_2025"} <= passed
     caption = (tmp_path / "paper" / "captions.md").read_text(encoding="utf-8")

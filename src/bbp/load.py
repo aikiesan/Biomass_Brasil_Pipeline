@@ -14,7 +14,8 @@ previous one; it creates a new partition"):
 
 The target is a libpq URL taken from --url, or BBP_DATABASE_URL in the
 environment or in the repository's .env file. Any host other than the local
-Docker database needs an explicit --yes.
+Docker database needs an explicit --yes, a clean checkout, and a published
+manifest from the same commit (bbp.release.production_problems).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from bbp.monitor import (
     collect_check_logs,
     is_sif_mask,
 )
+from bbp.release import read_current_manifest
 
 log = logging.getLogger("bbp")
 
@@ -390,10 +392,12 @@ def _views(cur, schema: str, names: list[str]) -> None:
 
 
 def _latest_manifest(cfg: Config) -> dict:
-    rel = sorted((cfg.data_dir / "release").glob("bbp_v*/manifest.json"))
-    if not rel:
-        return {}
-    m = json.loads(rel[-1].read_text(encoding="utf-8"))
+    m = read_current_manifest(cfg.data_dir)
+    if m is None:  # released before publish wrote data/release/manifest.json
+        rel = sorted((cfg.data_dir / "release").glob("bbp_v*/manifest.json"))
+        if not rel:
+            return {}
+        m = json.loads(rel[-1].read_text(encoding="utf-8"))
     m.pop("config", None)  # keep the row small; the config is in git
     return m
 
