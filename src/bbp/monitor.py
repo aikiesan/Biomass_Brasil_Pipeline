@@ -147,6 +147,10 @@ PLANTS_ALLOWED_FAMILIES = frozenset({
     "pulp_paper",
     "slaughterhouse",
     "dairy",
+    "wood_products",
+    "charcoal_steel",
+    "agro_processing",
+    "organic_waste",
 })
 SIF_FAMILIES = frozenset({"slaughterhouse", "dairy"})
 SIF_SOURCES = frozenset({"mapa_sif", "MapBiomas / MAPA SIF slaughterhouses"})
