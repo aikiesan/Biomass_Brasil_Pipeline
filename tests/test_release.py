@@ -1,6 +1,7 @@
 """The current release: publish writes data/release/manifest.json, and a dirty or different commit is refused by
 the production load and by the Monitor capture (no source data, no database)."""
 
+import datetime as dt
 import importlib.util
 import json
 import subprocess
@@ -60,12 +61,46 @@ def test_publish_writes_the_current_manifest(tmp_path, monkeypatch):
     pd.DataFrame({"year": [2020], "spearman_rho": [0.9]}).to_parquet(cfg.out("processed", "rank_shift.parquet"))
     rel = publish(cfg, CheckLog("publish"))
     current = tmp_path / "data" / "release" / "manifest.json"
-    assert current.read_bytes() == (rel / "manifest.json").read_bytes()
+    orig_manifest = (rel / "manifest.json").read_bytes()
+    assert current.read_bytes() == orig_manifest
     assert not list(current.parent.glob("*.tmp"))
     assert _latest_manifest(cfg)["git_commit"] == SHA
 
-    monkeypatch.setenv("BBP_GIT_COMMIT", "1" * 40)              # publishing again replaces it
-    publish(cfg, CheckLog("publish"))
+    monkeypatch.setenv("BBP_GIT_COMMIT", "1" * 40)              # same-day rerun must be refused
+    with pytest.raises(FileExistsError, match="will not be overwritten"):
+        publish(cfg, CheckLog("publish"))
+    assert (rel / "manifest.json").read_bytes() == orig_manifest
+    assert current.read_bytes() == orig_manifest
+    assert _latest_manifest(cfg)["git_commit"] == SHA
+
+
+def test_publish_new_date_updates_current_manifest(tmp_path, monkeypatch):
+    class _DateDay1(dt.date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 23)
+
+    class _DateDay2(dt.date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 24)
+
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("BBP_RAW_ROOT", str(tmp_path / "raw"))
+    monkeypatch.setenv("BBP_GIT_COMMIT", SHA)
+    cfg = load_config()
+    pd.DataFrame({"year": [2020], "spearman_rho": [0.9]}).to_parquet(cfg.out("processed", "rank_shift.parquet"))
+
+    monkeypatch.setattr(bbp.publish.dt, "date", _DateDay1)
+    rel1 = publish(cfg, CheckLog("publish"))
+    orig_manifest = (rel1 / "manifest.json").read_bytes()
+
+    monkeypatch.setenv("BBP_GIT_COMMIT", "1" * 40)
+    monkeypatch.setattr(bbp.publish.dt, "date", _DateDay2)
+    rel2 = publish(cfg, CheckLog("publish"))
+
+    assert rel1 != rel2 and rel1.exists() and rel2.exists()
+    assert (rel1 / "manifest.json").read_bytes() == orig_manifest
     assert _latest_manifest(cfg)["git_commit"] == "1" * 40
 
 
