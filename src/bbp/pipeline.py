@@ -543,7 +543,12 @@ def stage_area(cfg: Config, ck: CheckLog) -> None:
     pam = _read(cfg, "interim", "pam.parquet")
     sc_path = cfg.data_dir / "interim" / "second_crop_municipal.parquet"
     sc = pd.read_parquet(sc_path) if sc_path.exists() else None
-    ck.add("area_second_crop_available", sc is not None, "corn_2nd observed area will be empty", severity="warn")
+    ck.add(
+        "area_second_crop_available",
+        sc is not None,
+        f"{len(sc):,} rows" if sc is not None else "corn_2nd and cotton second-crop observed areas will be empty",
+        severity="warn",
+    )
 
     area = crop_area_table(attrs["geocode"], cfg.years, cfg.crops, mb, pam, sc)
     _write(area, cfg, "processed", "crop_area.parquet")
