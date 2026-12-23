@@ -18,6 +18,7 @@ import pandas as pd
 import bbp
 from bbp.checks import CheckLog
 from bbp.config import Config
+from bbp.imports import imported
 from bbp.monitor import is_sif_mask
 from bbp.release import current_manifest_path
 
@@ -118,6 +119,8 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
         dst = rel / f"{name}.csv.gz"
         df.to_csv(dst, index=False, compression="gzip")
         files[dst.name] = {"rows": len(df), "columns": list(df.columns), "sha256": sha256(dst)}
+        if (origin := imported(cfg, src.name)) is not None:
+            files[dst.name]["imported"] = origin
 
     gpkg = _municipal_layer(cfg, rel)
     if gpkg is not None:
@@ -131,6 +134,8 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
             "failed": [c["name"] for c in data["checks"] if not c["passed"] and c["severity"] == "error"],
             "warnings": [c["name"] for c in data["checks"] if not c["passed"] and c["severity"] == "warn"],
         }
+        if (origin := imported(cfg, p.name)) is not None:
+            checks[data["stage"]]["imported"] = origin
 
     log.info("Hashing input files (MapBiomas rasters take a moment)...")
     manifest = {
