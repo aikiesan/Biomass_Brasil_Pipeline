@@ -72,6 +72,7 @@ sidra:
       - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_2025/tabela1612_PAM_2025.xlsx"
     products: ["Cana-de-açúcar", "Soja (em grão)", "Milho (em grão)", "Arroz (em casca)",
                "Algodão herbáceo (em caroço)"]
+    api_variables: [109, 216, 214]     # `bbp sidra-export`: the variables of the web exports above
   1613:
     survey: PAM
     description: "Permanent crops"
@@ -84,6 +85,7 @@ sidra:
       - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_2025/tabela1613_PAM_2025.xlsx"
     # Arábica and Canephora are parts of Total: kept for a containment check, never summed
     products: ["Café (em grão) Total", "Café (em grão) Arábica", "Café (em grão) Canephora", "Laranja"]
+    api_variables: [2313, 216, 214]
     subsets:
       - {total: "Café (em grão) Total", parts: ["Café (em grão) Arábica", "Café (em grão) Canephora"]}
   3939:

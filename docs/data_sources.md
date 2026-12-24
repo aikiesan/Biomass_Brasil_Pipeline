@@ -47,6 +47,10 @@ product × variable, the file listed later wins, so list the newest export
 last. Level: Município; municipalities in rows, *year × product* in columns;
 CSV or XLSX. The parser also reads tables with no product dimension (e.g. 94).
 
+`bbp sidra-export --years 2024 2025 --out <folder>` does the same from the IBGE
+API: one CSV per table in the web-export layout, with a `.json` beside it that
+records the requests and the date. Append the files to `files` as above.
+
 ## Known source issues found by the checks
 
 * Table 839 total vs table 5457 corn: 1,206 of 97,613 municipality-years (2008–2025) differ
