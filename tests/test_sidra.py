@@ -93,6 +93,15 @@ def test_table_without_product_row_keeps_first_municipality():
     assert df.loc[(df["geocode"] == 1100015) & (df["year"] == 2025), "value"].item() == 2500
 
 
+def test_table_without_product_row_ignores_trailing_empty_column():
+    # openpyxl pads every row to the sheet width: the empty column after the last year must not
+    # become a second, empty cell of that year (it used to replace the real one on de-duplication)
+    rows = [r + [None] for r in ROWS_NO_PRODUCT]
+    df = parse_sidra_rows(rows, 94)
+    assert len(df) == 4
+    assert df.loc[(df["geocode"] == 1100015) & (df["year"] == 2025), "value"].item() == 2500
+
+
 def test_products_keep_and_units():
     df = parse_sidra_rows(ROWS, 5457, products_keep={"Laranja"})
     assert set(df["product"]) == {"Laranja"}

@@ -93,6 +93,7 @@ def parse_sidra_rows(rows: Iterable[Sequence], table: int, variable: str | None 
     records: list[tuple] = []
     var = variable
     years: list[str | None] | None = None
+    year_cells: list[str] = []
     products: list[str] | None = None
 
     for row in rows:
@@ -109,6 +110,7 @@ def parse_sidra_rows(rows: Iterable[Sequence], table: int, variable: str | None 
 
         year_cols = [i for i, c in enumerate(cells) if YEAR_RE.match(c)]
         if year_cols and years is None and not any(CODE_RE.match(c) for c in cells[:4]):
+            year_cells = cells
             years = [None] * len(cells)
             current = None
             for i, c in enumerate(cells):
@@ -122,7 +124,10 @@ def parse_sidra_rows(rows: Iterable[Sequence], table: int, variable: str | None 
             if code_i is None:
                 products = cells
                 continue
-            products = [var] * max(len(years), len(cells))  # no product dimension: data follow the year row
+            # no product dimension: data follow the year row, one column per year (no merged cells), so
+            # only columns that carry a year hold data; padding after the last year is not that year
+            products = [var if j < len(year_cells) and YEAR_RE.match(year_cells[j]) else ""
+                        for j in range(max(len(years), len(cells)))]
         if products is None or code_i is None:
             continue
         code = int(cells[code_i])
