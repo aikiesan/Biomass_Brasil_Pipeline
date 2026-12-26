@@ -17,6 +17,8 @@
     bbp paper [--no-figures]          paper numbers.json, Tables 1–4, Figs 1–7 and S1–S12 (profile `paper`)
     bbp figures [--only 3 S9]         Figs 1–7 and the supplement (--only: those figures)
     bbp --profile paper <command>     merge config/profiles/paper.yaml over pipeline.yaml
+    bbp sidra-export [3939 94] --years 2024 2025 --out DIR
+                                      re-export SIDRA tables from the IBGE API, in the web-export layout
     bbp load [--yes] [--dry-run]      load data/processed into PostgreSQL/PostGIS (schema bbp) as a new release
     bbp db-status                     list the releases in the database
     bbp dump-fixture --out <file.sql> build two synthetic releases and dump deterministic plain SQL for tests
@@ -170,6 +172,10 @@ def main(argv: list[str] | None = None) -> int:
     fg = sub.add_parser("figures", help="Figs 1–7 and S1–S12 of the paper")
     fg.add_argument("--only", type=lambda s: int(s) if s.isdigit() else s.upper(), nargs="*",
                     help="figure keys, e.g. 3 5 S9 (default: all)")
+    se = sub.add_parser("sidra-export", help="municipal values from the IBGE SIDRA API, written as a SIDRA web export")
+    se.add_argument("tables", nargs="*", type=int, help="SIDRA tables (default: every table of the `sidra` section)")
+    se.add_argument("--years", type=int, nargs="+", required=True, help="e.g. 2024 2025 (revised year + newest)")
+    se.add_argument("--out", type=Path, required=True, help="folder for tabela<t>_<y0>_<y1>_api.csv (+ .json)")
 
     args = ap.parse_args(argv)
     profile = args.profile or ("paper" if args.command in ("paper", "figures", "landcover", "plants", "reach",
@@ -265,6 +271,15 @@ def main(argv: list[str] | None = None) -> int:
                 func = lambda c, ck: explore.build(c, ck, only=args.only)  # noqa: E731
             ok = _run_stage(args.command, func, cfg, keep_going=True)
             return 0 if ok else 1
+        if args.command == "sidra-export":
+            from bbp.ingest import sidra_api
+
+            specs = cfg.sidra_tables()
+            for t in args.tables or list(specs):
+                spec = specs.get(t) or {}
+                path = sidra_api.export(t, args.years, args.out, spec.get("products"), spec.get("api_variables"))
+                log.info("SIDRA table %s -> %s", t, path)
+            return 0
         if args.command == "import-tables":
             from bbp.imports import import_tables
 

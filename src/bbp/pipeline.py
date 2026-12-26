@@ -213,9 +213,11 @@ def _ingest_sidra_table(cfg: Config, ck: CheckLog, table: int, spec: dict, drop_
     ck.add(f"{t}_{years[-1]}_is_preliminary", False,
            f"IBGE publishes the newest year ({years[-1]}) as preliminary", years[-1], severity="warn")
     stale = sidra.stale_preliminary(df, meta["file_years"])
-    ck.add(f"{t}_{years[-1] - 1}_not_from_a_preliminary_export", not stale,
-           f"{years[-1] - 1} was the newest (preliminary) year in {sorted(stale)}; IBGE may have revised it since — "
-           f"re-export {years[-1] - 1}", stale, severity="warn")
+    prev = years[-1] - 1
+    ck.add(f"{t}_{prev}_not_from_a_preliminary_export", not stale,
+           f"{prev} was the newest (preliminary) year in {sorted(stale)}; IBGE may have revised it since — "
+           f"re-export {prev} together with {years[-1]}" if stale else f"{prev} comes from an export that also holds "
+           f"{years[-1]} (revised)", stale, severity="warn")
 
 
 def _check_corn_consistency(pam: pd.DataFrame, ck: CheckLog) -> None:
