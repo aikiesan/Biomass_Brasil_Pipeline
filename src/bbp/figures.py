@@ -2011,7 +2011,7 @@ def _explore(name: str, **kw):
     return draw
 
 
-H2_REQUIRED = ["border_share_1km", "log_landsat_valid_obs"]     # coverage rasters 2020–2024 + GEE export
+H2_REQUIRED = ["border_share_1km"]     # coverage rasters 2020–2024
 HEAT_PREDICTOR = {"log_mun_area_ha": "Municipal\narea", "crop_share": "Crop\nshare", "log_double_crop": "Double\ncropping",
                   "irrigated_share": "Irrigated\nshare", "border_share_1km": "Near a\nborder",
                   "log_landsat_valid_obs": "Clear\nLandsat obs."}
@@ -2027,8 +2027,8 @@ def fig_h2(cfg: Config, ck: CheckLog, data: _Data, host=None):
     """Supplement (H2), one row per crop read across: (a) what explains the divergence (variance shares of the
     mixed model and Moran's I of its residuals), (b) what each predictor does (standardised effects as a heat table,
     on the source pair of Fig 5: blue, the satellite sees more; ochre, less; faded where the 95 % interval crosses
-    zero). Drawn only when the model has every predictor (H2_REQUIRED: the 30 m border share from the coverage
-    rasters and the Landsat valid observations from the GEE export); otherwise H2 stays in the text."""
+    zero). Drawn only when a model has the border share (H2_REQUIRED, from the 30 m coverage rasters); otherwise
+    H2 stays in the text."""
     from matplotlib.colors import Normalize
     from matplotlib.patches import Rectangle
 

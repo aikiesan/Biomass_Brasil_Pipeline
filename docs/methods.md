@@ -81,9 +81,11 @@ source_file). Rendimento médio (yield) is dropped everywhere: it is derived.
   variable text or, for 74 and 3940, from the product text. "Total" of 74 and
   3940 is not ingested (it adds incompatible units). "Suíno - matrizes" and
   "Galináceos - galinhas" are subsets of their totals and must never be added
-  to them (checked). The fish aggregate of 3940 ("Peixes") is empty in every
-  year, so fish totals must be summed from the species (a warning is raised if
-  IBGE starts filling it).
+  to them (checked). The fish aggregate of 3940 ("Peixes") is empty until
+  2024 and filled for 2025, so fish totals must be summed from the species (a
+  warning is raised when it is filled). `processed/livestock.parquet` joins the
+  four tables for the release, without production value and without that total;
+  `subset_of` marks the products already inside a total.
 * **Preliminary year.** IBGE publishes the newest year of every table as
   preliminary and revises it at the next release. The ingest sets
   `preliminary = True` for that year, carries it into `crop_area`
@@ -164,9 +166,14 @@ Predictors (`processed/predictors.parquet`), municipality × year:
   the window's central latitude) in windows with a halo wider than 2 km; areas
   are geodesic per pixel row. The run is rejected when the raster does not
   reproduce the Col. 11 municipal statistics (median |raster/stats − 1| ≤ 0.5 %).
+  Without the crop-level table, the share of all mapped crops in
+  `predictors.parquet` stands in for every crop (warning
+  `h2_border_share_per_crop`). The paper release does this, and leaves the
+  predictor out for second-season corn (`analyse.without_predictors`).
 * **Clear Landsat observations** (cloud proxy): mean number of clear Landsat
   5/7/8/9 Collection 2 observations per crop pixel and year (QA_PIXEL: no fill,
-  dilated cloud, cirrus, cloud, shadow or snow), from Earth Engine.
+  dilated cloud, cirrus, cloud, shadow or snow), from Earth Engine. Optional: the
+  export was never made, so no model of the paper uses it.
 
 Models (`bbp run analyse`, fixed seed):
 

@@ -76,8 +76,8 @@ paper:
   # a pass, or a line name: factors / satellite / statistics / plants). Numbers marked `from` come from the
   # run's check logs; the others are results of comparisons outside the stages (source given), kept as text.
   checks_caught:
-    - {text: "IBGE revised 2024 after our export: municipal sums 0.07–0.35 % off the national totals",
-       source: "SIDRA API national totals (data/scratch/compare_national.py)", at: statistics}
+    - {text: "IBGE revised 2024 after our first export: its declared areas were 0.42 % below (citrus) to 0.31 % above (sugarcane) the revised ones",
+       source: "SIDRA exports of October and 26 December 2026, national sums of crop_area.a_dec_ha", at: statistics}
     - {text: "{n} crop classes checked against their Col. 11 labels (renumbering guard)", from: class_guard,
        at: ingest}
     - {text: "ANP biomethane production: {n} values with a point as thousands separator (read as thousands)",
@@ -122,8 +122,18 @@ plants:
   facilities_csv: null
 
 # -----------------------------------------------------------------------------
+# H2 models. The crop-level border share of October 2026 was not kept, only the share of all mapped crops (in
+# predictors.parquet), so that one is used for each crop. Second-season corn had no crop-level share and was
+# modelled without it in October; it still is.
+# -----------------------------------------------------------------------------
+analyse:
+  without_predictors: {corn_2nd: [border_share_1km]}
+
+# -----------------------------------------------------------------------------
 # `bbp import-tables`: tables of the October 2026 run that need the Collection 11 coverage rasters, the
 # irrigation table or the border share, which are no longer on disk. Same collection, year and register.
+# The H2 models are not imported: they are fitted again on this run's PAM (`bbp --profile paper run analyse`,
+# after the import, because it reads the imported predictors.parquet).
 # Files are relative to raw_root/dir (checks_*.json in logs/) and must match their SHA-256.
 # `first_commit`: the first commit that holds the code of the run. The runs were made before it was committed
 # and did not record a commit, so it is not proof of the exact code.
@@ -133,15 +143,9 @@ imports:
   runs:
     - date: "2026-10-15"
       first_commit: f6ac3a9
-      note: "border share, irrigation and H2 models; PAM 2024 before the IBGE revision"
-      pam_preliminary: [2024]   # `bbp paper` warns when the rest of the run uses the revised year
+      note: "border share, Collection 11 rasters 2020-2024"
       files:
-        h2_mixed_effects.parquet: bfb8fc15c9585c1793e3798c0e09a9e12e114a40698c87ac728f13d681c5fbe8
-        h2_model_fit.parquet: 5188eb5bb68e4319d7c7b5229124d0bd5de0638efe7730e04bf88441467635d1
-        h2_rf_importance.parquet: c979283eca2546dd70fc08b9604ded992c41f9a660cd438c1245f41b32e849c9
-        h2_moran.parquet: 89453ad739ae3f6769471d9f1617e1248cea0fda46f96657e42c40374241b426
         checks_border_share.json: cda5c666eb8ff15f1efa99d5b71b9ad4c7a71284d9e7fe7ad0127979430d8b8b
-        checks_analyse.json: afa6aaf7c955a8a256bf763a027d20177dc680a7d29e55476d4a6f5a7c825daa
     - date: "2026-10-19"
       first_commit: 698e28f
       note: "30 m reach pass, coverage raster 2024"

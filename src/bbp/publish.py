@@ -29,7 +29,7 @@ TABLES = [
     "unit_ratios_uf", "trend_units", "trend_agreement", "trend_by_magnitude", "landcover_change", "trend_landcover",
     "predictors", "n1_municipal", "source_vs_factor_effect", "rank_shift",
     "biomass_by_unit", "map_breaks", "source_coverage",
-    "sanitation", "sanitation_continuity",
+    "livestock", "sanitation", "sanitation_continuity",
     "h2_mixed_effects", "h2_model_fit", "h2_rf_importance", "h2_moran",
     "plants", "plants_biomethane_snapshots", "plants_register_match", "plants_source_crosscheck",
     "reach_units", "reach_hist", "reach_distance", "reach_competition", "reach_mills", "reach_aggregation_check",

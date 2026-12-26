@@ -76,3 +76,23 @@ def test_morans_i_sign():
     assert morans_i(clustered, nb, 199)["morans_i"] > 0.5
     assert morans_i(clustered, nb, 199)["p_value"] < 0.05
     assert morans_i(checker, nb, 199)["morans_i"] < 0
+
+
+def test_a_predictor_can_be_left_out_of_one_crop():
+    units, pred = _synthetic()
+    pred["border_share_1km"] = np.where(pred.index < 50, np.nan, np.linspace(0, 1, len(pred)))
+    with_it = model_frame(units, pred, None, [2022, 2023], "soybean")
+    without = model_frame(units, pred, None, [2022, 2023], "soybean", ["border_share_1km"])
+    assert "border_share_1km" in with_it.attrs["numeric"] and len(with_it) == 550
+    assert "border_share_1km" not in without.attrs["numeric"] and len(without) == 600   # nobody dropped for it
+
+
+def test_the_paper_refits_h2_and_leaves_the_border_share_out_of_second_season_corn():
+    from bbp.config import load_config
+
+    cfg = load_config(profile="paper")
+    assert cfg.section("analyse")["without_predictors"] == {"corn_2nd": ["border_share_1km"]}
+    assert cfg.section("analyse")["min_observations"] == 200           # merged over pipeline.yaml, not replaced
+    imported = {f for run in cfg.section("imports")["runs"] for f in run["files"]}
+    assert "predictors.parquet" in imported
+    assert not {f for f in imported if f.startswith("h2_") or f == "checks_analyse.json"}

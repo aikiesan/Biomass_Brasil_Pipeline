@@ -42,6 +42,7 @@ TABLE_TITLES = {
     "biomass_by_unit": "Crop area (ha), production (t) and residue mass (t) by spatial unit and source (long format, no methane)",
     "map_breaks": "Precomputed map class breaks (quantile over positive values; fixed for observed/declared ratio)",
     "source_coverage": "Count of units with positive values per scale, year, crop and source key",
+    "livestock": "Municipal livestock (IBGE PPM): herds, animal products, milked cows, aquaculture (long format)",
     "sanitation": "Municipal sanitation series (SNIS 2008–2022, SINISA 2023–)",
     "sanitation_continuity": "SNIS -> SINISA continuity per variable",
     "h2_mixed_effects": "H2 mixed model: standardised fixed effects",

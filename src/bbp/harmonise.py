@@ -92,3 +92,28 @@ def in_mismatch(df: pd.DataFrame, mismatch: pd.DataFrame | None) -> pd.Series:
         return pd.Series(False, index=df.index)
     pairs = pd.MultiIndex.from_frame(mismatch[["geocode", "year"]].astype("int64"))
     return pd.Series(pd.MultiIndex.from_frame(df[["geocode", "year"]].astype("int64")).isin(pairs), index=df.index)
+
+
+def livestock(tables: dict[str, pd.DataFrame], specs: dict[str, dict], years: list[int]) -> pd.DataFrame:
+    """The IBGE PPM tables as one long table, one row per municipality x year x product.
+
+    The production value (R$) is left out. So are the products of `expected_empty`: IBGE's fish total, filled only
+    in some years, would count the species twice. `subset_of` names the total that already contains the product.
+    """
+    parts = []
+    for t, df in tables.items():
+        spec = specs[t]
+        d = df[(df["variable"].astype(str) != "value_thousand_brl") & df["year"].isin(years)
+               & ~df["product"].astype(str).isin(spec.get("expected_empty", []))]
+        subset = {p: s["total"] for s in spec.get("subsets", []) for p in s["parts"]}
+        product, unit = d["product"].astype(str), d["unit"].astype("object")
+        # "Leite (Mil litros)" -> "Leite": the unit has its own column
+        plain = [p[: -len(f" ({u})")] if isinstance(u, str) and p.endswith(f" ({u})") else p
+                 for p, u in zip(product, unit, strict=True)]
+        parts.append(pd.DataFrame({
+            "geocode": d["geocode"].to_numpy(), "year": d["year"].to_numpy(), "sidra_table": int(t),
+            "product": plain, "subset_of": product.map(subset).to_numpy(), "unit": unit.to_numpy(),
+            "value": d["value"].to_numpy(), "flag": d["flag"].astype(str).to_numpy(),
+            "preliminary": d["preliminary"].to_numpy()}))
+    out = pd.concat(parts, ignore_index=True)
+    return out.sort_values(["sidra_table", "product", "geocode", "year"]).reset_index(drop=True)

@@ -88,9 +88,11 @@ For the paper release, the tables that need the 30 m coverage rasters come from 
 (`imports` in `config/profiles/paper.yaml`, checked by SHA-256 and marked `imported` in the manifest):
 
 ```bash
+bbp --profile paper run ingest             # first: second-crop needs the municipal mesh it writes
 bbp --profile paper second-crop
-bbp --profile paper run ingest sanitation plants harmonise area reconcile inventory monitor
-bbp import-tables              # reach, scale, H2 results and predictors of October 2026
+bbp --profile paper run sanitation plants harmonise area reconcile inventory monitor
+bbp import-tables              # reach, scale, border share and H2 predictors of October 2026
+bbp --profile paper run analyse            # after the import: fits the H2 models on its predictors
 bbp demo                       # typology and mandate ruler, recomputed from the imported reach
 bbp --profile paper run publish
 ```
@@ -140,6 +142,7 @@ Unicamp VM (SSH tunnel) and the read-only role.
 | `n1_municipal` | municipality × year × crop × variant | N1 (Nm³ CH₄/yr) at ref/min/max and one-at-a-time bounds |
 | `source_vs_factor_effect` | crop × year | \|ln(N1_obs/N1_dec)\| vs ln(N1_max/N1_min) and per-factor widths |
 | `rank_shift` | year | Spearman ρ and top-decile turnover of the municipal N1 ranking |
+| `livestock` | municipality × year × product | IBGE PPM herds, animal products, milked cows, aquaculture, in physical units; `subset_of` = the total that already contains the product |
 | `sanitation` | municipality × year × variable | urban waste, sewage, population on harmonised variables; `survey` = SNIS (≤ 2022) or SINISA (≥ 2023), `field`, `match` |
 | `sanitation_continuity` | variable | the SNIS → SINISA break: last SNIS year vs first SINISA year over municipalities reporting both |
 
