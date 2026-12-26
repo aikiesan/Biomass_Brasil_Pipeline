@@ -15,6 +15,8 @@ import itertools
 import numpy as np
 import pandas as pd
 
+from bbp.harmonise import in_mismatch
+
 FACTORS = ("g", "ts", "vs_ts", "bmp")
 
 
@@ -80,14 +82,18 @@ def n1_table(area: pd.DataFrame, attrs: pd.DataFrame, crops: dict, factors: dict
     return out
 
 
-def source_vs_factor_effect(n1: pd.DataFrame) -> pd.DataFrame:
+def source_vs_factor_effect(n1: pd.DataFrame, mismatch: pd.DataFrame | None = None) -> pd.DataFrame:
     """Per crop and year: how much does switching the area source move N1, compared
     with the spread of the literature conversion factors?
 
     Both are expressed as log-ratios so they are directly comparable:
       source effect  = |ln(N1_obs / N1_dec)| per municipality (median, p90)
       factor effect  = ln(N1_max / N1_min) (all factors jointly) and per factor (OAT)
+
+    (geocode, year) pairs in `mismatch` (harmonise.mesh_mismatch_flags) are left out: there the two
+    sources describe different boundaries, so their ratio is not an effect of the source.
     """
+    n1 = n1[~in_mismatch(n1, mismatch)]
     wide = n1.pivot_table(index=["geocode", "year", "crop"], columns="variant", values="n1_ref_nm3", observed=True)
     wide = wide.dropna(subset=["dec", "obs"])
     rows = []
@@ -111,12 +117,15 @@ def source_vs_factor_effect(n1: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def rank_shift(n1: pd.DataFrame) -> pd.DataFrame:
-    """Per year: does the municipal ranking of total N1 (all crops) change with the area source?"""
+def rank_shift(n1: pd.DataFrame, mismatch: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per year: does the municipal ranking of total N1 (all crops) change with the area source?
+
+    Municipalities in `mismatch` are left out of the ranking of that year (see source_vs_factor_effect)."""
     from scipy import stats
 
     from bbp.metrics import top_decile_turnover
 
+    n1 = n1[~in_mismatch(n1, mismatch)]
     # keep only (municipality, year, crop) cells where BOTH variants exist, so a crop
     # missing from one source in a given year cannot bias the totals
     wide = n1.pivot_table(index=["year", "geocode", "crop"], columns="variant", values="n1_ref_nm3", observed=True)

@@ -10,6 +10,7 @@ from shapely.geometry import box
 from bbp import figures, paper
 from bbp.checks import CheckLog
 from bbp.config import load_config
+from bbp.harmonise import mesh_mismatch_flags
 from bbp.inventory import n1_table, rank_shift, source_vs_factor_effect
 from bbp.reconcile import agreement_by_scale
 
@@ -66,7 +67,8 @@ def _write_run(data_dir, cfg):
     tables = {"agreement_by_scale": metrics, "municipality_attributes": attrs, "n1_municipal": n1, "crop_area": area,
               "source_vs_factor_effect": source_vs_factor_effect(n1), "rank_shift": rank_shift(n1),
               "h2_mixed_effects": coefs, "h2_model_fit": fit, "h2_rf_importance": imp, "h2_moran": moran,
-              "predictors": pred, **{f"unit_ratios_{s}": t for s, t in units.items()}}
+              "predictors": pred, "mesh_mismatch": mesh_mismatch_flags(YEARS, [], {}),
+              **{f"unit_ratios_{s}": t for s, t in units.items()}}
     for name, df in tables.items():
         df.to_parquet(data_dir / "processed" / f"{name}.parquet", index=False)
     geom = [box(-48 - (i % 4) * 0.6, -22 - (i // 4) * 0.6, -47.5 - (i % 4) * 0.6, -21.5 - (i // 4) * 0.6)

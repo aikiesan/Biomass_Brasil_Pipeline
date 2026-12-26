@@ -29,20 +29,25 @@ def build_amc(geocodes: pd.Series, changes: list[dict]) -> pd.DataFrame:
     return out
 
 
+# flags of a PAM cell that hold no statistics: "...", ".." and a blank cell. "-" (a true zero) and "X"
+# (suppressed: a value exists) are records.
+NO_RECORD_FLAGS = ("not_available", "not_applicable", "empty")
+
+
 def first_record_year(pam: pd.DataFrame) -> pd.Series:
-    """First year in which a municipality has any record other than 'not available' in PAM 5457."""
-    rec = pam[(pam["table"] == 5457) & (pam["flag"] != "not_available")]
+    """First year in which a municipality has any record (see NO_RECORD_FLAGS) in PAM 5457."""
+    rec = pam[(pam["table"] == 5457) & ~pam["flag"].isin(NO_RECORD_FLAGS)]
     return rec.groupby("geocode")["year"].min()
 
 
 def data_gaps(pam: pd.DataFrame) -> pd.DataFrame:
-    """(geocode, year) where every PAM 5457 cell is 'not available' ("..."): no statistics that year.
+    """(geocode, year) where no PAM 5457 cell is a record (NO_RECORD_FLAGS): no statistics that year.
 
     This includes municipalities not yet installed, but also published gaps
     (e.g. whole-municipality '...' blocks), so it is a report, not a mesh rule.
     """
     t = pam[pam["table"] == 5457]
-    na = t.assign(na=t["flag"].eq("not_available")).groupby(["geocode", "year"])["na"].all()
+    na = t.assign(na=t["flag"].isin(NO_RECORD_FLAGS)).groupby(["geocode", "year"])["na"].all()
     return na[na].reset_index()[["geocode", "year"]]
 
 
@@ -79,3 +84,11 @@ def mesh_mismatch_flags(years: list[int], changes: list[dict], first_year: dict[
                 for g in [ch["code"], *ch["parents"]]:
                     rows.append((int(g), y))
     return pd.DataFrame(rows, columns=["geocode", "year"]).drop_duplicates()
+
+
+def in_mismatch(df: pd.DataFrame, mismatch: pd.DataFrame | None) -> pd.Series:
+    """True for the rows of `df` whose (geocode, year) is in the table of `mesh_mismatch_flags`."""
+    if mismatch is None or mismatch.empty:
+        return pd.Series(False, index=df.index)
+    pairs = pd.MultiIndex.from_frame(mismatch[["geocode", "year"]].astype("int64"))
+    return pd.Series(pd.MultiIndex.from_frame(df[["geocode", "year"]].astype("int64")).isin(pairs), index=df.index)

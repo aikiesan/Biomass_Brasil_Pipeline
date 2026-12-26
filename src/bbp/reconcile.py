@@ -6,25 +6,59 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from bbp.harmonise import in_mismatch
 from bbp.landcover import GROUPS
 from bbp.metrics import agreement_table, lin_ccc
 
 SCALE_KEYS = {"municipality": "geocode", "amc": "amc_id", "rgint": "cd_rgint", "uf": "uf", "nation": "nation"}
 
 
+def declared_in_parents(area: pd.DataFrame, attrs: pd.DataFrame, mismatch: pd.DataFrame | None) -> pd.DataFrame:
+    """Declared area 0 for a new municipality before its first PAM year, for sums over whole AMCs.
+
+    In those years PAM counts its area inside its parents, while MapBiomas maps it separately.
+    Left missing, its observed area would be dropped and the parents' declared area kept. The 0 is
+    set only where every parent has a declared value for that crop and year: otherwise the declared
+    area is unknown, and the cell stays missing.
+    """
+    if mismatch is None or mismatch.empty:
+        return area
+    flagged = in_mismatch(area, mismatch)
+    new = area["geocode"].map(attrs.set_index("geocode")["created_after_start"]).fillna(False).astype(bool)
+    amc = area["geocode"].map(attrs.set_index("geocode")["amc_id"])
+    keys = pd.DataFrame({"amc": amc, "year": area["year"], "crop": area["crop"].astype(str)})
+    parents = flagged & ~new
+    reported = area.loc[parents, "a_dec_ha"].notna().groupby([keys.loc[parents, c] for c in keys]).all()
+    todo = flagged & new & area["a_dec_ha"].isna()
+    known = pd.MultiIndex.from_frame(keys[todo]).isin(reported[reported].index)
+    out = area.copy()
+    out.loc[todo[todo].index[known], "a_dec_ha"] = 0.0
+    return out
+
+
+def unpaired_observed(area: pd.DataFrame, attrs: pd.DataFrame, mismatch: pd.DataFrame | None) -> pd.DataFrame:
+    """Observed area left out above municipality scale because PAM has no value for the cell: ha and cells
+    per crop and year. The national observed total plus this is the whole observed area."""
+    df = declared_in_parents(area[area["obs_source"] != "none"], attrs, mismatch)
+    df = df[df["a_dec_ha"].isna() & (df["a_obs_ha"] > 0)]
+    return df.groupby(["crop", "year"], observed=True)["a_obs_ha"].agg(["sum", "size"]).reset_index()
+
+
 def aggregate(area: pd.DataFrame, attrs: pd.DataFrame, scale: str, mismatch: pd.DataFrame | None = None) -> pd.DataFrame:
     """Sum observed and declared area to a spatial scale.
 
     At municipality scale, (geocode, year) pairs whose boundaries differ between
-    the sources (see harmonise.mesh_mismatch_flags) are dropped; every coarser
-    scale contains whole AMCs and is unaffected.
+    the sources (see harmonise.mesh_mismatch_flags) are dropped. Every coarser
+    scale contains whole AMCs, so there the observed area of a new municipality
+    is kept (see declared_in_parents).
     """
     key = SCALE_KEYS[scale]
     df = area[area["obs_source"] != "none"]
+    if scale == "municipality":
+        df = df[~in_mismatch(df, mismatch)]
+    else:
+        df = declared_in_parents(df, attrs, mismatch)
     df = df[df["a_obs_ha"].notna() & df["a_dec_ha"].notna()]
-    if scale == "municipality" and mismatch is not None and len(mismatch):
-        m = df.set_index(["geocode", "year"]).index.isin(mismatch.set_index(["geocode", "year"]).index)
-        df = df[~m]
     df = df.merge(attrs[["geocode", "amc_id", "cd_rgint", "uf"]], on="geocode", how="left")
     df["nation"] = "BR"
     out = df.groupby([key, "year", "crop"], observed=True, as_index=False)[["a_obs_ha", "a_dec_ha"]].sum()

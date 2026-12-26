@@ -193,6 +193,17 @@ def _ingest_sidra_table(cfg: Config, ck: CheckLog, table: int, spec: dict, drop_
     ck.add(f"{t}_all_values_parsed", unparsed == 0, f"{unparsed} unparsed cells")
     years = sorted(df["year"].unique().tolist())
     ck.add(f"{t}_years_contiguous", years == list(range(years[0], years[-1] + 1)), f"{years[0]}–{years[-1]}", years)
+    grid = sidra.grid_problems(df)
+    ck.add(f"{t}_grid_complete", not grid["incomplete"], f"years with missing or repeated cells: {grid['incomplete']}",
+           grid["incomplete"])
+    ck.add(f"{t}_same_products_every_year", not grid["columns"],
+           f"{len(grid['columns'])} absent (year, product, variable): {grid['columns'][:5]}", grid["columns"][:50],
+           severity="warn")
+    ck.add(f"{t}_no_municipality_lost", not grid["municipalities"], f"{len(grid['municipalities'])} (year, geocode) "
+           f"present the year before: {grid['municipalities'][:5]}", grid["municipalities"][:50], severity="warn")
+    empty = int((df["flag"] == "empty").sum())
+    ck.add(f"{t}_no_empty_cells", empty == 0, f"{empty} blank cells (SIDRA writes a symbol for a missing value)", empty,
+           severity="warn")
     wanted = set(spec.get("products") or [])
     absent_products = sorted(wanted - set(df["product"].astype(str).unique()))
     ck.add(f"{t}_has_configured_products", not absent_products, f"not found (renamed by IBGE?): {absent_products}")
@@ -603,6 +614,23 @@ def stage_reconcile(cfg: Config, ck: CheckLog) -> None:
             diff = (t - ref.reindex(t.index)).abs().max().max()
             ck.add(f"scale_{s}_sums_to_nation", diff < 1.0, f"max |diff| = {diff:.3f} ha", float(diff))
 
+    # invariant: national observed area + cells without a PAM value = the whole observed area. The sums above
+    # cannot see area that every scale lost alike.
+    lost = rc.unpaired_observed(area, attrs, mism)
+    if ref is not None:
+        whole = area[area["obs_source"] != "none"].groupby(["crop", "year"], observed=True)["a_obs_ha"].sum()
+        kept = ref["a_obs_ha"].add(lost.set_index(["crop", "year"])["sum"], fill_value=0)
+        diff = kept.sub(whole, fill_value=0).abs().max()
+        ck.add("observed_area_accounted_for", bool(diff < 1.0), f"max |diff| = {diff:.3f} ha", float(diff))
+    new = area["geocode"].isin(attrs.loc[attrs["created_after_start"], "geocode"]) & (area["a_obs_ha"] > 0)
+    gone = rc.declared_in_parents(area, attrs, mism).loc[new, "a_dec_ha"].isna()
+    ck.add("new_municipality_area_kept", not gone.any(), f"{int(gone.sum())} cells of new municipalities have observed area but "
+           f"no declared area in them or their parents", int(gone.sum()), severity="warn")
+    ck.add("observed_area_without_pam_value", lost.empty, f"{int(lost['size'].sum())} cells, "
+           + "; ".join(f"{c} {v:,.0f} ha" for c, v in lost.groupby("crop", observed=True)["sum"].sum().items())
+           + " over all years: left out of both sources above municipality scale", int(lost["size"].sum()),
+           severity="warn")
+
     # trend agreement: do the sources agree on the change between two windows, not only on the level?
     windows = spec.get("trend_windows", [[cfg.years[0], cfg.years[0] + 4], [cfg.years[-5], cfg.years[-1]]])
     (a0, b0), (a1, b1) = windows
@@ -662,6 +690,7 @@ def stage_inventory(cfg: Config, ck: CheckLog) -> None:
 
     area = _read(cfg, "processed", "crop_area.parquet")
     attrs = _read(cfg, "processed", "municipality_attributes.parquet")
+    mism = _read(cfg, "processed", "mesh_mismatch.parquet")
 
     for fs, spec in cfg.factors["feedstocks"].items():
         ordered = all(spec[f]["min"] <= spec[f]["ref"] <= spec[f]["max"] and spec[f]["min"] > 0 for f in inv.FACTORS)
@@ -680,8 +709,8 @@ def stage_inventory(cfg: Config, ck: CheckLog) -> None:
         ok = np.isclose(w["dec"], w["obs"], rtol=1e-9).all()
         ck.add("n1_identity_equal_areas", bool(ok), f"{len(w)} cells with A_obs == A_dec")
 
-    _write(inv.source_vs_factor_effect(n1), cfg, "processed", "source_vs_factor_effect.parquet")
-    _write(inv.rank_shift(n1), cfg, "processed", "rank_shift.parquet")
+    _write(inv.source_vs_factor_effect(n1, mism), cfg, "processed", "source_vs_factor_effect.parquet")
+    _write(inv.rank_shift(n1, mism), cfg, "processed", "rank_shift.parquet")
     fb = n1[(n1["variant"] == "obs")]["yield_source"].value_counts(dropna=False).to_dict()
     log.info("Yield source for the observed variant: %s", fb)
 

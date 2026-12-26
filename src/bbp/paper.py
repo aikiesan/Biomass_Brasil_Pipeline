@@ -29,6 +29,7 @@ import pandas as pd
 import bbp
 from bbp.checks import CheckLog
 from bbp.config import Config
+from bbp.harmonise import in_mismatch
 
 log = logging.getLogger("bbp")
 
@@ -43,7 +44,7 @@ PREDICTOR_LABELS = {"log_mun_area_ha": "Municipal area (log)", "crop_share": "Cr
                     "dominant_biome": "Biome", "year": "Year", "new_municipality": "New municipality"}
 PROCESSED = ["agreement_by_scale", "unit_ratios_nation", "municipality_attributes", "n1_municipal",
              "source_vs_factor_effect", "rank_shift", "crop_area", "h2_mixed_effects", "h2_model_fit",
-             "h2_rf_importance", "h2_moran"]
+             "h2_rf_importance", "h2_moran", "mesh_mismatch"]
 OPTIONAL = {"h2_mixed_effects", "h2_model_fit", "h2_rf_importance", "h2_moran"}
 
 
@@ -60,6 +61,28 @@ def summary_years(cfg: Config) -> list[int]:
     years = cfg.section("paper").get("summary_years") or cfg.section("reconcile").get("reference_years") \
         or cfg.years[-5:]
     return [int(y) for y in years if int(y) in cfg.years]
+
+
+def h2_pam_mismatch(cfg: Config) -> dict[str, list[int]]:
+    """H2 tables imported from a run whose PAM had a year still preliminary, where this run holds that year
+    revised: {table: [years]}. The models would then describe other data than the rest of the paper."""
+    from bbp.imports import imported
+    from bbp.ingest.sidra import revised_years
+
+    revised: set[int] = set()
+    for t in sorted({int(c["pam_table"]) for c in cfg.crops.values()}):
+        p = cfg.data_dir / "interim" / "sidra" / f"t{t}.parquet"
+        meta = p.with_suffix(".meta.json")
+        if p.exists() and meta.exists():
+            df = pd.read_parquet(p, columns=["year", "source_file"])
+            revised |= revised_years(df, json.loads(meta.read_text(encoding="utf-8"))["file_years"])
+    out = {}
+    for run in cfg.section("imports").get("runs", []):
+        years = sorted(revised & {int(y) for y in run.get("pam_preliminary", [])})
+        for name in run["files"]:
+            if years and Path(name).stem in OPTIONAL and imported(cfg, name) is not None:
+                out[Path(name).stem] = years
+    return out
 
 
 def restrict(df: pd.DataFrame, years: list[int] | None, crops: list[str] | None) -> pd.DataFrame:
@@ -206,7 +229,8 @@ def table_effects(sve: pd.DataFrame, years: list[int], crops: list[str]) -> pd.D
 
 
 def source_effect_by_decile(n1: pd.DataFrame, years: list[int], area: pd.DataFrame | None = None,
-                            min_area_ha: float = 0.0, n_bins: int = 10) -> pd.DataFrame:
+                            min_area_ha: float = 0.0, n_bins: int = 10,
+                            mismatch: pd.DataFrame | None = None) -> pd.DataFrame:
     """C4: does the area source matter where the potential is? |ln(N1_obs / N1_dec)| by decile of municipal N1.
 
     Municipal N1 = sum over the crops with an observed area (declared-only crops excluded: identical in
@@ -214,9 +238,11 @@ def source_effect_by_decile(n1: pd.DataFrame, years: list[int], area: pd.DataFra
     cells where both variants exist enter; with `min_area_ha` > 0 also only cells where either source
     reports at least that area. Municipalities with N1_dec > 0 and N1_obs > 0 are ranked by N1_dec into
     `n_bins` equal-count groups (1 = smallest). Per decile: municipalities, share of national N1_dec,
-    median and p90 of |ln(N1_obs / N1_dec)|.
+    median and p90 of |ln(N1_obs / N1_dec)|. (geocode, year) pairs in `mismatch` do not enter: the
+    sources describe different boundaries there.
     """
     n = n1[n1["year"].isin(years) & ~n1["activity_declared_only"].astype(bool)]
+    n = n[~in_mismatch(n, mismatch)]
     w = n.pivot_table(index=["geocode", "year", "crop"], columns="variant", values="n1_ref_nm3",
                       observed=True).dropna(subset=["dec", "obs"])
     if min_area_ha > 0 and area is not None:
@@ -343,8 +369,9 @@ def numbers(cfg: Config, t: dict[str, pd.DataFrame], years: list[int]) -> dict:
         min_area = float(cfg.section("reconcile").get("min_area_ha", 0))
         h3["source_effect_by_decile"] = {
             "note": "C4 (droppable): municipal N1 over crops with an observed area, mean of the summary years",
-            "all_cells": source_effect_by_decile(n1, years).drop(columns="years").to_dict("records"),
-            f"cells_min_{min_area:g}ha": source_effect_by_decile(n1, years, t["crop_area"], min_area)
+            "all_cells": source_effect_by_decile(n1, years, mismatch=t["mesh_mismatch"]).drop(columns="years").to_dict("records"),
+            f"cells_min_{min_area:g}ha": source_effect_by_decile(n1, years, t["crop_area"], min_area,
+                                                                        mismatch=t["mesh_mismatch"])
             .drop(columns="years").to_dict("records"),
         }
     out["h3"] = h3
@@ -417,6 +444,9 @@ def build(cfg: Config, ck: CheckLog) -> Path:
     ck.add("paper_summary_years_in_period", bool(years), f"summary years {years}", years)
     t = load_tables(cfg, ck)
     ck.raise_if_failed()
+    mixed = h2_pam_mismatch(cfg)
+    ck.add("h2_models_use_the_same_pam", not mixed, f"imported H2 tables fitted before IBGE revised a year that this run "
+           f"has revised: {mixed}; refit with `bbp run analyse`" if mixed else "", sorted(mixed), severity="warn")
     crops = list(cfg.crops)
     folder = out_dir(cfg)
     tables = folder / "tables"
@@ -463,8 +493,9 @@ def build(cfg: Config, ck: CheckLog) -> Path:
                 "envelope = ln(N1_max / N1_min), all factors jointly; OAT = one factor at a time.")
 
     min_area = float(cfg.section("reconcile").get("min_area_ha", 0))
-    t5 = pd.concat([source_effect_by_decile(t["n1_municipal"], years),
-                    source_effect_by_decile(t["n1_municipal"], years, t["crop_area"], min_area)], ignore_index=True)
+    t5 = pd.concat([source_effect_by_decile(t["n1_municipal"], years, mismatch=t["mesh_mismatch"]),
+                    source_effect_by_decile(t["n1_municipal"], years, t["crop_area"], min_area,
+                                            mismatch=t["mesh_mismatch"])], ignore_index=True)
     write_table(t5, tables, "table5_source_effect_by_decile",
                 f"Table 5 (C4, droppable). Area-source effect on municipal N1 by decile of N1_dec, mean over "
                 f"{_years_label(years)}.",
