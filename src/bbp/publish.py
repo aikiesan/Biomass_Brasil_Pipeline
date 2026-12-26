@@ -99,8 +99,16 @@ def _input_rel_key(path: Path, cfg: Config) -> str:
 
 def publish(cfg: Config, ck: CheckLog) -> Path:
     stamp = dt.date.today().isoformat()
-    rel = cfg.out("release", f"bbp_v{bbp.__version__}_{stamp}", "x").parent
-    rel.mkdir(parents=True, exist_ok=True)
+    release_root = cfg.data_dir / "release"
+    release_root.mkdir(parents=True, exist_ok=True)
+    rel = release_root / f"bbp_v{bbp.__version__}_{stamp}"
+    try:
+        rel.mkdir(exist_ok=False)
+    except FileExistsError as exc:
+        raise FileExistsError(
+            f"Release folder already exists and will not be overwritten: {rel}. "
+            "Bump the version, run on a new date, or move the existing folder first."
+        ) from exc
 
     files = {}
     for name in TABLES:
