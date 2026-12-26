@@ -36,7 +36,7 @@ CONSTRUCTION = "white"
 PAIR_LABEL = {
     "sugarcane|sugarcane_mill": "Sugarcane → sugarcane mill",
     "sugarcane|biomass_power|bagasse": "Sugarcane → bagasse power plant",
-    "corn_2nd|corn_ethanol": "2nd-season corn → corn ethanol",
+    "corn_2nd|corn_ethanol": "2nd-season maize → maize ethanol",
     "soybean|biodiesel": "Soybean → biodiesel plant",
     "soy_all|biogas": "Soybean → biogas plant",
     "pasture|slaughterhouse": "Pasture → slaughterhouse",
@@ -45,7 +45,7 @@ PAIR_LABEL = {
 }
 PAIR_SHORT = {
     "sugarcane|sugarcane_mill": "Cane → mill", "sugarcane|biomass_power|bagasse": "Cane → bagasse power",
-    "corn_2nd|corn_ethanol": "2nd corn → corn ethanol", "soybean|biodiesel": "Soybean → biodiesel",
+    "corn_2nd|corn_ethanol": "2nd maize → maize ethanol", "soybean|biodiesel": "Soybean → biodiesel",
     "soy_all|biogas": "Soybean → biogas", "pasture|slaughterhouse": "Pasture → slaughterhouse",
     "all_crops|biogas": "All crops → biogas", "all_crops|biomethane": "All crops → biomethane",
 }
@@ -198,7 +198,7 @@ def _pct(v: float) -> str:
 X01_PANELS = [
     # family, title, focus groups, override colours, size reference (capacity, label), subtype markers
     ("sugarcane_mill", "Sugarcane mills (ANP)", ("sugarcane",), None, (3.0e6, "3 Mt cane/season"), None),
-    ("corn_ethanol", "Corn ethanol plants (ANP)", ("soy_corn2",), None, (5.0e5, "0.5 Mt corn/yr"), None),
+    ("corn_ethanol", "Maize ethanol plants (ANP)", ("soy_corn2",), None, (5.0e5, "0.5 Mt maize/yr"), None),
     ("biodiesel", "Biodiesel plants (ANP)", ("soybean", "soy_corn2", "soy_cotton2"),
      {"soy_corn2": fs.CROP_COLORS["soybean"], "soy_cotton2": fs.CROP_COLORS["soybean"]}, (1000, "1,000 m³/day"), None),
     ("biogas", "Biogas plants (CIBiogás)", ("soybean", "soy_corn2", "soy_cotton2", "sugarcane", "coffee", "citrus",
@@ -248,7 +248,7 @@ def x01_plants(ctx: Ctx, host=None, start: int = 0):
         n_op = int(df["operating"].fillna(True).astype(bool).sum())
         panel_title(cv, x, y + MH + 0.4, f"({letter(start + i)}) {title}")
         # legend under the map, in two columns
-        lab = {"sugarcane": "Sugarcane", "soy_corn2": "Soy + 2nd-season corn", "soybean": "Soybean, all seasons",
+        lab = {"sugarcane": "Sugarcane", "soy_corn2": "Soy + 2nd-season maize", "soybean": "Soybean, all seasons",
                "pasture": "Pasture", "plantation": "Forest plantation"}
         entries = [("patch", (override or {}).get(k, fs.LANDCOVER_COLORS[k]), lab[k]) for k in focus if k in lab]
         if fam == "biodiesel":
@@ -562,7 +562,7 @@ def x04_distance(ctx: Ctx, host=None, start: int = 0):
             va="top")
     for e in ends:
         a.plot([e[1]], [e[2]], marker="o", ms=2.0, color=e[3], mec="white", mew=0.2, clip_on=False)
-    cv.text(tx - 31.5, 8.0, f"Crop pixels: MapBiomas Col. 11 {ctx.year}, 30 m (2nd-season corn:\nsecond-crop "
+    cv.text(tx - 31.5, 8.0, f"Crop pixels: MapBiomas Col. 11 {ctx.year}, 30 m (2nd-season maize:\nsecond-crop "
             "layer). Plants operating (ANP, CIBiogás, ANEEL,\nMAPA). Great-circle distance: road distances are longer.",
             fontsize=fs.FS_CRED, color=fs.MUTED, va="bottom", linespacing=1.3)
     cv.panel(f"{letter(start)}_cdf", 0.5, 0.0, 64.0, FH - 0.3)
@@ -642,7 +642,7 @@ def x05_maup(ctx: Ctx, host=None):
 # ---------------------------------------------------------------------------
 X06_MAPS = [("sugarcane|sugarcane_mill", 30, "Sugarcane within 30 km of a mill"),
             ("soybean|biodiesel", 50, "Soybean within 50 km of a biodiesel plant"),
-            ("corn_2nd|corn_ethanol", 50, "2nd-season corn within 50 km of a corn ethanol plant"),
+            ("corn_2nd|corn_ethanol", 50, "2nd-season maize within 50 km of a maize ethanol plant"),
             ("all_crops|biogas", 30, "All crops within 30 km of a biogas plant")]
 SHARE_EDGES = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0001]
 SHARE_LABELS = ["< 10 %", "10–25 %", "25–50 %", "50–75 %", "75–90 %", "≥ 90 %"]
@@ -1427,7 +1427,7 @@ def build(cfg: Config, ck: CheckLog, only: list[str] | None = None) -> list:
 # ---------------------------------------------------------------------------
 REACH_PAIRS = ["sugarcane|sugarcane_mill", "corn_2nd|corn_ethanol", "soybean|biodiesel", "all_crops|biogas",
                "all_crops|biomethane"]
-REACH_TITLE = {"sugarcane|sugarcane_mill": "Cane → mill", "corn_2nd|corn_ethanol": "2nd corn → corn ethanol",
+REACH_TITLE = {"sugarcane|sugarcane_mill": "Cane → mill", "corn_2nd|corn_ethanol": "2nd maize → maize ethanol",
                "soybean|biodiesel": "Soybean → biodiesel", "all_crops|biogas": "Crops → biogas",
                "all_crops|biomethane": "Crops → biomethane"}
 REACH_RADIUS = 30.0

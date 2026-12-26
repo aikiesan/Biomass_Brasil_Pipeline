@@ -34,7 +34,7 @@ def _fig01(cfg: Config, facts: dict) -> str:
     if not f:
         return "Study area."
     year = f["year"]
-    sc = (f" The second-crop layer (beta) splits off soybean followed by 2nd-season corn "
+    sc = (f" The second-crop layer (beta) splits off soybean followed by 2nd-season maize "
           f"({f['soy_corn2_mha']:.1f} of the {f['soybean_mha']:.1f} Mha of soybean) or cotton."
           if f.get("second_crop") and f.get("soybean_mha") else "")
     dev = f.get("max_dev_statistics")
@@ -104,7 +104,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             "area that lies in units where observed (MapBiomas) and declared (IBGE PAM) area are within ±25 % of "
             "each other, from the municipality to the state, and the ratio of the national totals (grey band: the "
             f"same ±25 %). (b) Where: observed / declared area per municipality, median, for soybean, second-season "
-            "corn and sugarcane; grey: within ±25 %; blue: the satellite sees more; ochre: less. Hatched or "
+            "maize and sugarcane; grey: within ±25 %; blue: the satellite sees more; ochre: less. Hatched or "
             f"dotted: one source only. Blank: neither source reaches {min_area:g} ha. Under each map: the share of "
             "the declared area within ±25 %. Every crop: Fig S9. Dashed lines: (semi-)perennials. SIRGAS 2000 / "
             "Brazil Polyconic.",
@@ -124,7 +124,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             "ratio, area source ÷ factors (Table 4); bold where the area source moves N₁ more.",
         "distance_to_plants":
             f"Crops within reach of existing plants, MapBiomas Collection 11 {year}, 30 m pixels (second-season "
-            "corn: second-crop layer). (a) Share of each crop's area by straight-line (great-circle) distance to "
+            "maize: second-crop layer). (a) Share of each crop's area by straight-line (great-circle) distance to "
             "the nearest operating plant that uses it, with the share within 30 km, the median distance and the "
             "crop area. (b) The share within 30 km per municipality, one map per crop–plant pair; dots: "
             "operating plants. Road distances are longer. The same share read at three supports: Fig S10; the "
@@ -152,7 +152,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             "envelope). The stock is theoretical methane, not an available supply.",
         # ---- supplement ------------------------------------------------------------------------------------------
         "national_area":
-            f"National crop area {p0}–{p1}: observed (MapBiomas Collection 11; second-season corn from the "
+            f"National crop area {p0}–{p1}: observed (MapBiomas Collection 11; second-season maize from the "
             f"second-crop layer) and declared (IBGE PAM). Shaded: {s0}–{s1}, the years summarised in Figs 5–6.",
         "example_municipalities":
             "Example municipalities on the MapBiomas Collection 11 coverage map (30 m), with the observed and "
@@ -167,7 +167,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             "Rank correlation (Spearman) of municipal N₁ computed from the two area sources, and the share of "
             "the top 10 % of municipalities that changes, per year.",
         "scatters":
-            "Municipal second-season corn area (left) and municipal N₁, all crops (right), observed vs declared, "
+            "Municipal second-season maize area (left) and municipal N₁, all crops (right), observed vs declared, "
             f"{s1}; dashed: 1:1. Shading: number of municipalities (log).",
         "ccc_scale":
             f"Lin's concordance correlation coefficient between observed and declared area by scale, mean "
