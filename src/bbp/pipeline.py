@@ -530,6 +530,7 @@ def _livestock(cfg: Config, ck: CheckLog, municipalities: set[int]) -> None:
                   else f"PPM tables {', '.join(specs)}", missing, severity="warn"):
         return
     live = hm.livestock({t: pd.read_parquet(p) for t, p in paths.items()}, specs, cfg.years)
+    n_failed = len(ck.failures)
     keys = ["geocode", "year", "sidra_table", "product"]
     dup = int(live.duplicated(keys).sum())
     ck.add("livestock_one_row_per_cell", dup == 0, f"{dup} repeated municipality x year x product cells", dup)
@@ -538,9 +539,16 @@ def _livestock(cfg: Config, ck: CheckLog, municipalities: set[int]) -> None:
     outside = sorted(set(live["geocode"]) - municipalities)
     ck.add("livestock_municipalities_in_mesh", not outside, f"{len(outside)} codes outside the mesh", outside[:50])
     years = live.groupby("sidra_table", observed=True)["year"].agg(["min", "max", "nunique"])
-    gaps = [t for t, r in years.iterrows() if r["max"] != cfg.years[-1] or r["nunique"] != r["max"] - r["min"] + 1]
+    start = {t: max(cfg.years[0], int(s.get("first_year", cfg.years[0]))) for t, s in specs.items()}
+    gaps = [t for t, r in years.iterrows() if r["min"] != start[str(t)] or r["max"] != cfg.years[-1]
+            or r["nunique"] != r["max"] - r["min"] + 1] + [int(t) for t in specs if int(t) not in years.index]
     ck.add("livestock_years_complete", not gaps, "; ".join(f"{t}: {r['min']}-{r['max']}" for t, r in years.iterrows()),
            gaps)
+    if len(ck.failures) > n_failed:
+        # nor may a table of an earlier run stand in for this one
+        cfg.out("processed", "livestock.parquet").unlink(missing_ok=True)
+        log.error("  livestock.parquet not written: its checks failed")
+        return
     _write(live, cfg, "processed", "livestock.parquet")
 
 
@@ -616,6 +624,7 @@ def stage_area(cfg: Config, ck: CheckLog) -> None:
 # ---------------------------------------------------------------------------
 def stage_reconcile(cfg: Config, ck: CheckLog) -> None:
     from bbp import reconcile as rc
+    from bbp.harmonise import in_mismatch
 
     area = _read(cfg, "processed", "crop_area.parquet")
     attrs = _read(cfg, "processed", "municipality_attributes.parquet")
@@ -648,7 +657,8 @@ def stage_reconcile(cfg: Config, ck: CheckLog) -> None:
         kept = ref["a_obs_ha"].add(lost.set_index(["crop", "year"])["sum"], fill_value=0)
         diff = kept.sub(whole, fill_value=0).abs().max()
         ck.add("observed_area_accounted_for", bool(diff < 1.0), f"max |diff| = {diff:.3f} ha", float(diff))
-    new = area["geocode"].isin(attrs.loc[attrs["created_after_start"], "geocode"]) & (area["a_obs_ha"] > 0)
+    new = area["geocode"].isin(attrs.loc[attrs["created_after_start"], "geocode"]) & (area["a_obs_ha"] > 0) \
+        & in_mismatch(area, mism)
     gone = rc.declared_in_parents(area, attrs, mism).loc[new, "a_dec_ha"].isna()
     ck.add("new_municipality_area_kept", not gone.any(), f"{int(gone.sum())} cells of new municipalities have observed area but "
            f"no declared area in them or their parents", int(gone.sum()), severity="warn")

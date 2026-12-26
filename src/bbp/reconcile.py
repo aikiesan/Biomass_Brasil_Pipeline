@@ -18,8 +18,9 @@ def declared_in_parents(area: pd.DataFrame, attrs: pd.DataFrame, mismatch: pd.Da
 
     In those years PAM counts its area inside its parents, while MapBiomas maps it separately.
     Left missing, its observed area would be dropped and the parents' declared area kept. The 0 is
-    set only where every parent has a declared value for that crop and year: otherwise the declared
-    area is unknown, and the cell stays missing.
+    set only where every parent has a declared value for that crop and year. Otherwise the declared
+    area of the group is unknown, and what one parent declares includes part of the new municipality:
+    the new municipality and all its parents are set missing, so the sums leave out both sources.
     """
     if mismatch is None or mismatch.empty:
         return area
@@ -31,8 +32,10 @@ def declared_in_parents(area: pd.DataFrame, attrs: pd.DataFrame, mismatch: pd.Da
     reported = area.loc[parents, "a_dec_ha"].notna().groupby([keys.loc[parents, c] for c in keys]).all()
     todo = flagged & new & area["a_dec_ha"].isna()
     known = pd.MultiIndex.from_frame(keys[todo]).isin(reported[reported].index)
+    unknown = pd.MultiIndex.from_frame(keys[todo])[~known]
     out = area.copy()
     out.loc[todo[todo].index[known], "a_dec_ha"] = 0.0
+    out.loc[flagged & pd.MultiIndex.from_frame(keys).isin(unknown), "a_dec_ha"] = np.nan
     return out
 
 

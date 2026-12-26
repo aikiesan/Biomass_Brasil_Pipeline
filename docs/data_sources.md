@@ -11,10 +11,10 @@ a later run can prove it used the same bytes.
 | MapBiomas legend | `legend_code_mapbiomas_brazil_collection_11.csv` | Collection 11 | — | class 13 (Herbaceous-Shrub Mosaic) appears in the statistics but not in this CSV; labels are taken from the sheet itself |
 | MapBiomas second crop (beta) | `{year}_agriculture_agricultural_use_second_crop_*.tif` | 2008–2024, 30 m, EPSG:4326, 131 072 × 131 072 px | — | pixel 1 = corn, 62 = cotton, 41 = other / cover crops |
 | MapBiomas second-crop national series | `Série temporal de Agricultura • Uso agrícola - Segunda safra por classe • 2000 - 2024.csv` | platform export | — | invariant check only |
-| IBGE PAM | `tabela5457.csv` (2008–2014), `tabela5457 (1).csv` (2015–2024), `SIDRA_2025/tabela5457_PAM_2025.xlsx` | SIDRA table 5457 | 2025 file: 2026-10-13 | variables: planted, harvested, production (+ value to 2024); products kept: rice, coffee, sugarcane, orange, corn, soybean, wheat |
-| IBGE PAM corn by season | `PAM_tabela839_milho_por_safra.xlsx` (2008–2024), `SIDRA_2025/tabela839_PAM_2025.xlsx` | SIDRA table 839 | 2025 file: 2026-10-13 | SP 2009–2010 not available by season (IBGE note 3) |
-| IBGE PAM temporary crops | `PAM_1612_1613_raw/TABELA_1612_*.xlsx` (2008–2024), `SIDRA_2025/tabela1612_PAM_2025.xlsx` | SIDRA table 1612 | 2025 file: 2026-10-13 | products kept: sugarcane, soybean, corn, rice, herbaceous cotton |
-| IBGE PAM permanent crops | `PAM_1612_1613_raw/TABELA_1613_*.xlsx` (2008–2024), `SIDRA_2025/tabela1613_PAM_2025.xlsx` | SIDRA table 1613 | 2025 file: 2026-10-13 | products kept: coffee (total, arábica, canephora), orange. `TABELA_1613_2016_A_2020.xlsx` holds 2016–2019 only |
+| IBGE PAM | `SIDRA_API_2026-12-26_PAM_2008_2025/tabela5457_*_api.csv` (2008–2025) | SIDRA table 5457 | 2026-12-26 (API) | variables: planted, harvested, production; products kept: rice, coffee, sugarcane, orange, corn, soybean, wheat |
+| IBGE PAM corn by season | `SIDRA_API_2026-12-26_PAM_2008_2025/tabela839_*_api.csv` (2008–2025) | SIDRA table 839 | 2026-12-26 (API) | SP 2009–2010 not available by season (IBGE note 3) |
+| IBGE PAM temporary crops | `SIDRA_API_2026-12-26_PAM_2008_2025/tabela1612_*_api.csv` (2008–2025) | SIDRA table 1612 | 2026-12-26 (API) | products kept: sugarcane, soybean, corn, rice, herbaceous cotton |
+| IBGE PAM permanent crops | `SIDRA_API_2026-12-26_PAM_2008_2025/tabela1613_*_api.csv` (2008–2025) | SIDRA table 1613 | 2026-12-26 (API) | products kept: coffee (total, arábica, canephora), orange |
 | IBGE PPM herds | `TABELA_3939_PPM_2008A2024.xlsx`, `SIDRA_2025/tabela3939_PPM_2025.xlsx` | SIDRA table 3939 | 2025 file: 2026-10-13 | head on 31 Dec; sow data from 2013 |
 | IBGE PPM animal products | `TABELA_74_2008A2024.xlsx`, `SIDRA_2025/tabela74_PPM_2025.xlsx` | SIDRA table 74 | 2025 file: 2026-10-13 | units in the product name; "Total" not ingested |
 | IBGE PPM milked cows | `TABELA_94_VACAS_ORDENHADAS_PPM_2008_A2024.xlsx`, `SIDRA_2025/tabela94_PPM_2025.xlsx` | SIDRA table 94 | 2025 file: 2026-10-13 | no product dimension |
@@ -64,7 +64,12 @@ records the requests and the date. Append the files to `files` as above.
 * PPM 3940: the fish aggregate ("Peixes", "Peixes (Quilogramas)") is empty
   until 2024 and filled for 2025; sum the species.
 * PAM 2025: Divinópolis de Goiás (5208301) has no statistics ("...") for 2025.
-* IBGE revised 2024 in 2026. 2024 and 2025 of every table now come from the API export of
+* IBGE also corrects years it has already revised. All PAM years were read again on 2026-12-26
+  (`04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025`); the only
+  area or production that differs from the earlier exports is soybean 2021 in Tangará da Serra-MT (5107958):
+  205,111 → 110,000 ha and 713,811 → 382,800 t. `differences_from_earlier_exports.csv` in that folder has every
+  cell; the others are production values in R$ (not used) and municipalities with no statistics.
+* IBGE revised 2024 in 2026. 2024 and 2025 of the PPM tables come from the API export of
   2026-12-26 (`04_IBGE_Tabelas/SIDRA_API_2026-12-26`, listed last, so it wins). National declared
   area of the earlier 2024 values against the revised ones: citrus −0.42 %, coffee +0.15 %,
   second-season corn +0.21 %, sugarcane +0.31 %, soybean and cotton 0.

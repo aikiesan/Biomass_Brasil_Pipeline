@@ -122,3 +122,29 @@ def test_other_cells_without_a_pam_value_are_left_out_and_reported():
     lost = rc.unpaired_observed(a, ATTRS, MISMATCH)
     assert t["a_obs_ha"].item() == 100 and lost["sum"].item() == 50 and lost["size"].item() == 1
     assert t["a_obs_ha"].item() + lost["sum"].item() == a["a_obs_ha"].sum()
+
+
+# 4 was split from 1 and 2 in 2025, and PAM has a value for only one of the two parents
+TWO_PARENTS = pd.DataFrame({"geocode": [1, 2, 3, 4], "amc_id": [1, 1, 3, 1], "cd_rgint": [10] * 4, "uf": ["MS"] * 4,
+                            "created_after_start": [False, False, False, True]})
+TWO_MISMATCH = pd.DataFrame({"geocode": [1, 2, 4], "year": [2024] * 3})
+
+
+def _two_parents(second_parent):
+    return pd.DataFrame({"geocode": [1, 2, 3, 4], "year": 2024, "crop": "soybean", "obs_source": "mapbiomas_coverage",
+                         "a_obs_ha": [70.0, 40.0, 50.0, 30.0], "a_dec_ha": [100.0, second_parent, 50.0, np.nan]})
+
+
+@pytest.mark.parametrize("scale", ["amc", "rgint", "uf", "nation"])
+def test_whole_amc_is_left_out_when_one_parent_has_no_declared_value(scale):
+    a = _two_parents(np.nan)
+    t = rc.aggregate(a, TWO_PARENTS, scale, TWO_MISMATCH)
+    # parent 1 declares part of 4: keeping it alone would set 100 ha declared against its own 70 ha observed
+    assert t["a_obs_ha"].sum() == 50 and t["a_dec_ha"].sum() == 50
+    assert rc.unpaired_observed(a, TWO_PARENTS, TWO_MISMATCH)["sum"].item() == 140
+    assert a["a_dec_ha"].iloc[0] == 100   # the input is not changed
+
+
+def test_amc_with_every_parent_declared_is_kept():
+    t = rc.aggregate(_two_parents(40.0), TWO_PARENTS, "nation", TWO_MISMATCH)
+    assert t["a_obs_ha"].item() == 190 and t["a_dec_ha"].item() == 190

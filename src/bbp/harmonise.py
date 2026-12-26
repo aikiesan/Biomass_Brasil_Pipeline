@@ -35,19 +35,18 @@ NO_RECORD_FLAGS = ("not_available", "not_applicable", "empty")
 
 
 def first_record_year(pam: pd.DataFrame) -> pd.Series:
-    """First year in which a municipality has any record (see NO_RECORD_FLAGS) in PAM 5457."""
-    rec = pam[(pam["table"] == 5457) & ~pam["flag"].isin(NO_RECORD_FLAGS)]
+    """First year in which a municipality has any record (see NO_RECORD_FLAGS) in the PAM tables."""
+    rec = pam[~pam["flag"].isin(NO_RECORD_FLAGS)]
     return rec.groupby("geocode")["year"].min()
 
 
 def data_gaps(pam: pd.DataFrame) -> pd.DataFrame:
-    """(geocode, year) where no PAM 5457 cell is a record (NO_RECORD_FLAGS): no statistics that year.
+    """(geocode, year) where no cell of the PAM tables is a record (NO_RECORD_FLAGS): no statistics that year.
 
     This includes municipalities not yet installed, but also published gaps
     (e.g. whole-municipality '...' blocks), so it is a report, not a mesh rule.
     """
-    t = pam[pam["table"] == 5457]
-    na = t.assign(na=t["flag"].isin(NO_RECORD_FLAGS)).groupby(["geocode", "year"])["na"].all()
+    na = pam.assign(na=pam["flag"].isin(NO_RECORD_FLAGS)).groupby(["geocode", "year"])["na"].all()
     return na[na].reset_index()[["geocode", "year"]]
 
 

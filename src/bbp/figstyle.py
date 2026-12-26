@@ -20,6 +20,7 @@ at Geocarto International's sizes.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import numpy as np
@@ -53,8 +54,8 @@ CROP_COLORS = {"soybean": "#0173b2", "corn_2nd": "#e69f00", "sugarcane": "#029e7
 LIGHT = {"citrus", "cotton", "corn_2nd"}         # need a dark casing as lines on white
 CROP_MARKERS = {"soybean": "o", "corn_2nd": "s", "sugarcane": "^", "coffee": "D", "citrus": "v", "cotton": "P",
                 "rice": "X", "corn_1st": "."}
-CROP_SHORT = {"soybean": "Soybean", "corn_2nd": "Corn (2nd season)", "sugarcane": "Sugarcane", "coffee": "Coffee",
-              "citrus": "Citrus", "cotton": "Cotton", "rice": "Rice", "corn_1st": "Corn (1st season)"}
+CROP_SHORT = {"soybean": "Soybean", "corn_2nd": "Maize (2nd season)", "sugarcane": "Sugarcane", "coffee": "Coffee",
+              "citrus": "Citrus", "cotton": "Cotton", "rice": "Rice", "corn_1st": "Maize (1st season)"}
 PERENNIAL = {"sugarcane", "coffee", "citrus"}
 DECLARED_COLOR = MUTED
 
@@ -126,7 +127,7 @@ LANDCOVER_COLORS = {
 }
 LANDCOVER_LEGEND = [            # (display groups drawn with one swatch, label); soybean + cotton shares cotton's
     (("soybean",), "Soybean"),
-    (("soy_corn2",), "Soybean + corn (2nd season)"),
+    (("soy_corn2",), "Soybean + maize (2nd season)"),
     (("sugarcane",), "Sugarcane"),
     (("coffee",), "Coffee"),
     (("citrus",), "Citrus"),
@@ -463,13 +464,16 @@ class Canvas:
 
     def save(self, folder: Path, name: str, formats=("pdf", "svg", "png", "tif"), dpi: int = 600,
              panels_dir: Path | None = None, panel_formats=("pdf", "svg", "png"), release: str | None = None,
-             title: str | None = None) -> list[Path]:
+             title: str | None = None, review_dir: Path | None = None) -> list[Path]:
         """`release` (release_tag) and `title` go into the file metadata: PDF Subject/Keywords, SVG dc:description,
-        PNG text chunks. TIFF carries none (Matplotlib writes no TIFF metadata)."""
+        PNG text chunks. TIFF carries none (Matplotlib writes no TIFF metadata).
+
+        `review_dir`: the same figure is also written there for double-anonymous review, without the cartography
+        credit or project name (`anonymous_text`), and with neither the release nor the software in the metadata. Only the
+        files of `folder` are returned."""
         import matplotlib.pyplot as plt
 
         folder.mkdir(parents=True, exist_ok=True)
-        paths = []
         if panels_dir is not None:
             self.save_panels(panels_dir, [f for f in panel_formats if f in formats] or ["png"], dpi)
         rel = release or "no release: drawn from data/processed without data/release/manifest.json"
@@ -479,6 +483,22 @@ class Canvas:
             "svg": {"Title": title or name, "Description": f"Release: {rel}"},
             "png": {"Title": title or name, "Description": f"Release: {rel}", "Software": "bbp figures"},
         }
+        paths = self._write(folder, name, formats, dpi, meta)
+        if review_dir is not None:
+            from matplotlib.text import Text
+
+            for t in self.fig.findobj(Text):
+                t.set_text(anonymous_text(t.get_text()))
+            review_dir.mkdir(parents=True, exist_ok=True)
+            plain = {fmt: {"Title": title or name} for fmt in meta}
+            plain["png"]["Software"] = None
+            self._write(review_dir, name, formats, dpi, plain)
+        plt.close(self.fig)
+        log.info("  %s: %.1f x %.1f mm", name, self.fw, self.fh)
+        return paths
+
+    def _write(self, folder: Path, name: str, formats, dpi: int, meta: dict) -> list[Path]:
+        paths = []
         for fmt in formats:
             p = folder / f"{name}.{fmt}"
             kw = {"facecolor": "white"}
@@ -492,9 +512,23 @@ class Canvas:
                 kw["dpi"] = dpi                      # resolution of rasterised layers (choropleths, chips)
             self.fig.savefig(p, **kw)
             paths.append(p)
-        plt.close(self.fig)
-        log.info("  %s: %.1f x %.1f mm", name, self.fw, self.fh)
         return paths
+
+
+# Double-anonymous review: what a label may not say. The credit goes with the separator before it; the factor set
+# is named after the project, so a label calls it by what it is.
+_ANONYMOUS = ((re.compile(r"[ \n]*" + re.escape(CREDIT_CARTO)), ""),
+              (re.compile(r"[ \n]*CP2b NIPE/Unicamp"), ""),
+              (re.compile(r"Método CP2b (?=v\d)"), "factor set "),
+              (re.compile(r"\bCP2b factors"), "Conversion factors"),
+              (re.compile(r"\bCP2b (?=ref)"), ""))
+
+
+def anonymous_text(text: str) -> str:
+    """A label without the authors' project or institution."""
+    for pattern, new in _ANONYMOUS:
+        text = pattern.sub(new, text)
+    return text
 
 
 def map_frame(a, extent: tuple[float, float, float, float]):

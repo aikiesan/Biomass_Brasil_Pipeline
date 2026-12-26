@@ -68,3 +68,47 @@ def test_livestock_is_one_long_table_in_physical_units():
         [74, "Leite", "Mil litros", 10], [3939, "Suíno - matrizes de suínos", "Cabeças", 2],
         [3939, "Suíno - total", "Cabeças", 5], [3940, "Outros (rã, siri)", "", 0], [3940, "Tilápia", "Quilogramas", 7]]
     assert out.set_index("product")["subset_of"].dropna().to_dict() == {"Suíno - matrizes de suínos": "Suíno - total"}
+
+
+def test_a_record_in_any_pam_table_counts():
+    # 2021: 5457 has nothing, 839 (corn by season) has a record
+    pam = pd.DataFrame({"table": [5457, 5457, 839, 839], "geocode": 1, "year": [2021, 2022, 2021, 2022],
+                        "flag": ["not_available", "ok", "ok", "ok"]})
+    assert first_record_year(pam).loc[1] == 2021
+    assert data_gaps(pam).empty
+
+
+def _livestock_run(tmp_path, monkeypatch, years, first_year=None, geocode=1):
+    from bbp import pipeline
+    from bbp.checks import CheckLog
+    from bbp.config import load_config
+
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BBP_RAW_ROOT", str(tmp_path / "raw"))
+    cfg = load_config(profile="paper")
+    spec = {"survey": "PPM", **({"first_year": first_year} if first_year else {})}
+    cfg.raw["sidra"] = {74: spec}
+    (tmp_path / "interim" / "sidra").mkdir(parents=True)
+    pd.DataFrame([{**_ppm("Leite", "Mil litros", 1, year=y), "geocode": geocode} for y in years]).to_parquet(
+        tmp_path / "interim" / "sidra" / "t74.parquet")
+    old = tmp_path / "processed" / "livestock.parquet"
+    old.parent.mkdir(exist_ok=True)
+    old.write_bytes(b"from an earlier run")
+    ck = CheckLog("harmonise")
+    pipeline._livestock(cfg, ck, {1})
+    return [c.name for c in ck.failures], old
+
+
+def test_livestock_is_not_written_when_a_check_fails(tmp_path, monkeypatch):
+    failed, out = _livestock_run(tmp_path, monkeypatch, range(2008, 2025), geocode=2)
+    assert failed == ["livestock_municipalities_in_mesh"] and not out.exists()
+
+
+def test_livestock_must_start_in_the_first_year_of_the_table(tmp_path, monkeypatch):
+    failed, out = _livestock_run(tmp_path, monkeypatch, range(2010, 2025))
+    assert failed == ["livestock_years_complete"] and not out.exists()
+
+
+def test_livestock_table_may_start_later_when_configured(tmp_path, monkeypatch):
+    failed, out = _livestock_run(tmp_path, monkeypatch, range(2013, 2025), first_year=2013)
+    assert not failed and pd.read_parquet(out)["year"].min() == 2013
