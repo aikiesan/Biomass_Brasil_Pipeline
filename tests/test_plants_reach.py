@@ -431,6 +431,49 @@ def test_facilities_csv_accepts_the_web_research_families(tmp_path, monkeypatch)
     assert len(prepare_plants(proc.reset_index())) == 14
 
 
+def test_paper_profile_uses_the_october_register(tmp_path, monkeypatch):
+    from bbp.config import load_config
+
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))
+    assert plants.facilities_csv_path(load_config()) is not None
+    cfg = load_config(profile="paper")
+    assert plants.facilities_csv_path(cfg) is None                  # even when the file is on disk
+    assert "facilities_csv" not in plants.source_paths(cfg)
+    assert {"anp_ethanol", "slaughterhouses", "conab"} <= set(plants.source_paths(cfg))
+
+
+def test_register_build_blanks_slaughterhouse_names(tmp_path, monkeypatch):
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    from bbp.config import load_config
+
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("BBP_RAW_ROOT", str(tmp_path))
+    interim = tmp_path / "data" / "interim"
+    interim.mkdir(parents=True)
+    pd.DataFrame({"geocode": [3543402], "name": ["Ribeirão Preto"], "uf": ["SP"],
+                  "cd_rgint": pd.array([3501], dtype="Int64"), "nm_rgint": ["Ribeirão Preto"],
+                  "is_municipality": [True]}).to_parquet(interim / "municipalities.parquet")
+    gpd.GeoDataFrame({"geocode": [3543402], "is_municipality": [True]}, geometry=[box(-48.5, -21.5, -47, -20.5)],
+                     crs="EPSG:4674").to_parquet(interim / "municipalities_geom.parquet")
+    cfg = load_config(profile="paper")
+    cfg.raw["plants"]["sources"] = {"slaughterhouses": {"path": "sif.shp", "cutoff": "2026"}}
+    cfg.raw["plants"]["registers"] = {}
+    (tmp_path / "sif.shp").touch()
+    raw = plants._frame({
+        "record_id": ["sif:0"], "family": ["slaughterhouse"], "subtype": ["cattle"], "name": ["Frigorífico Teste"],
+        "uf": ["SP"], "municipality": ["Ribeirão Preto"], "status": ["Ativo"], "operating": [True],
+        "lon": [-47.8], "lat": [-21.1], "source": ["MapBiomas / MAPA SIF slaughterhouses"], "located": ["point"]}, 1)
+    monkeypatch.setattr(plants, "read_slaughterhouses", lambda p: raw.copy())
+    ck = CheckLog("plants")
+    plants.build_plants(cfg, ck)
+    for folder in ("interim", "processed"):
+        d = pd.read_parquet(tmp_path / "data" / folder / "plants.parquet", columns=["name", "family"])
+        assert len(d) == 1 and d["name"].isna().all(), folder
+    assert any(c.name == "plants_sif_names_null" and c.passed and c.value == 1 for c in ck.checks)
+
+
 def test_build_plants_falls_back_when_facilities_csv_absent(tmp_path, monkeypatch):
     import geopandas as gpd
     from shapely.geometry import box

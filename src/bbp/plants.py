@@ -1014,6 +1014,14 @@ def _build_legacy_plants(cfg, ck, *, write_outputs: bool = True):
     if write_outputs and match_rows:
         pd.DataFrame(match_rows).to_parquet(out_proc / "plants_register_match.parquet")
 
+    # MAPA SIF rows stay on the map without a name (as in the facilities build and in `bbp load`)
+    from bbp.monitor import is_sif_mask
+
+    sif = is_sif_mask(j)
+    j["name"] = j["name"].astype(object).mask(sif, None)
+    ck.add("plants_sif_names_null", not j.loc[sif, "name"].notna().any(), f"{int(sif.sum())} SIF rows without a name",
+           int(sif.sum()))
+
     out = cfg.data_dir / "interim" / "plants.parquet"
     j = j[[c for c in COLUMNS if c in j] + ["municipality_match", "geocode", "cd_rgint", "nm_rgint", "geometry"]]
     if write_outputs:

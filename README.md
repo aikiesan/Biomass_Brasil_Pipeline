@@ -84,6 +84,17 @@ bbp second-crop                # raster zonal statistics (long; resumable; run o
 bbp run --from harmonise       # harmonise → area → reconcile → inventory → publish
 ```
 
+For the paper release, the tables that need the 30 m coverage rasters come from the October 2026 run
+(`imports` in `config/profiles/paper.yaml`, checked by SHA-256 and marked `imported` in the manifest):
+
+```bash
+bbp --profile paper second-crop
+bbp --profile paper run ingest sanitation plants harmonise area reconcile inventory monitor
+bbp import-tables              # reach, scale, H2 results and predictors of October 2026
+bbp demo                       # typology and mandate ruler, recomputed from the imported reach
+bbp --profile paper run publish
+```
+
 `bbp run` alone runs every tabular stage in order. `bbp check-factors` confirms
 that `conversion_factors.yaml` still matches the CP2b canonical parameter file.
 

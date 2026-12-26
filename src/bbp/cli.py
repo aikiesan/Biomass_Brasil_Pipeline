@@ -160,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     rp = sub.add_parser("reach", help="crop area within reach of the plants, 30 m (long; resumable)")
     rp.add_argument("--budget", type=float, default=None,
                     help="stop after this many seconds and resume on the next call (default: run to the end)")
+    sub.add_parser("import-tables", help="bring in the tables of an earlier run (section `imports`), checked by SHA-256")
     sub.add_parser("demo", help="typology of the intermediate regions and the biomethane mandate ruler (needs bbp reach)")
     sub.add_parser("scale", help="reach at three resolutions: pixel, municipality, intermediate region (needs bbp reach)")
     xp = sub.add_parser("explore", help="exploratory figures on the plants and their surroundings")
@@ -172,7 +173,8 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     profile = args.profile or ("paper" if args.command in ("paper", "figures", "landcover", "plants", "reach",
-                                                                 "scale", "demo", "explore") else None)
+                                                                 "scale", "demo", "explore",
+                                                                 "import-tables") else None)
     cfg = load_config(args.config, profile=profile)
     if args.command == "info":
         return cmd_info(cfg)
@@ -263,6 +265,10 @@ def main(argv: list[str] | None = None) -> int:
                 func = lambda c, ck: explore.build(c, ck, only=args.only)  # noqa: E731
             ok = _run_stage(args.command, func, cfg, keep_going=True)
             return 0 if ok else 1
+        if args.command == "import-tables":
+            from bbp.imports import import_tables
+
+            return 0 if _run_stage("imports", import_tables, cfg, keep_going=True) else 1
         if args.command == "border-share":
             ok = _run_stage("border_share", pipeline.stage_border_share, cfg, keep_going=True, years=args.years)
             return 0 if ok else 1

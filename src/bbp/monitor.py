@@ -119,6 +119,7 @@ STAGE_GROUP: dict[str, str] = {
     "plants": "reach",
     "scale": "reach",
     "monitor": "monitor",
+    "imports": "ingest",
     "publish": "publish",
     "paper": "publish",
     "figures": "publish",
