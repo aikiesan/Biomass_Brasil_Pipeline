@@ -113,3 +113,58 @@ paper:
     - {key: conversion_factors, source: "CP2b conversion factors (g, TS, VS/TS, BMP)",
        version: "CP2b canonical v1.0 / Método CP2b v5.1", access: "config/conversion_factors.yaml",
        licence: "with the code (GPL-3.0)"}
+
+# -----------------------------------------------------------------------------
+# The paper uses the October 2026 register (ANP, CIBiogás, ANEEL, MAPA SIF): 1,940 records at 1,631 sites.
+# The reach tables below were computed from it. The merged facilities file of pipeline.yaml is not used here.
+# -----------------------------------------------------------------------------
+plants:
+  facilities_csv: null
+
+# -----------------------------------------------------------------------------
+# `bbp import-tables`: tables of the October 2026 run that need the Collection 11 coverage rasters, the
+# irrigation table or the border share, which are no longer on disk. Same collection, year and register.
+# Files are relative to raw_root/dir (checks_*.json in logs/) and must match their SHA-256.
+# `first_commit`: the first commit that holds the code of the run. The runs were made before it was committed
+# and did not record a commit, so it is not proof of the exact code.
+# -----------------------------------------------------------------------------
+imports:
+  dir: bbp_october_2026
+  runs:
+    - date: "2026-10-15"
+      first_commit: f6ac3a9
+      note: "border share, irrigation and H2 models; PAM 2024 before the IBGE revision"
+      files:
+        h2_mixed_effects.parquet: bfb8fc15c9585c1793e3798c0e09a9e12e114a40698c87ac728f13d681c5fbe8
+        h2_model_fit.parquet: 5188eb5bb68e4319d7c7b5229124d0bd5de0638efe7730e04bf88441467635d1
+        h2_rf_importance.parquet: c979283eca2546dd70fc08b9604ded992c41f9a660cd438c1245f41b32e849c9
+        h2_moran.parquet: 89453ad739ae3f6769471d9f1617e1248cea0fda46f96657e42c40374241b426
+        checks_border_share.json: cda5c666eb8ff15f1efa99d5b71b9ad4c7a71284d9e7fe7ad0127979430d8b8b
+        checks_analyse.json: afa6aaf7c955a8a256bf763a027d20177dc680a7d29e55476d4a6f5a7c825daa
+    - date: "2026-10-19"
+      first_commit: 698e28f
+      note: "30 m reach pass, coverage raster 2024"
+      files:
+        reach_units.parquet: eddef15dcc08cb991f42398943945ccd06074b7150b449ff8a1da9d47a9add72
+        reach_hist.parquet: dbad031f88d2119eb494b2006ff6cca407aa88ec58bd1fdbec4efde1edcfb0cb
+        reach_distance.parquet: 22e9af62669f97813a6a8647ef6bad5fda70632db0a60ee55c6814f194501594
+        reach_competition.parquet: abac0812a42029091f5f0d8042e83491bc4c6f5e18309fa368d9d21d5266c3a8
+        reach_mills.parquet: ed243bf8849784424db21aece78aa9494daf0edd10cc88d609f2df47be6b02cf
+        reach_aggregation_check.parquet: 8c9b4adf03dd362aad9fef16b2784df48b04a46570479c04fc5b0035d9c82c54
+        reach_catchment.parquet: 530b5d72c7347f2276f9329890e61b323fd27aecc5ed2634b89f5ef5e08f83f0
+        reach_rgint.parquet: cd15ed53acafb6843f4b3d12a32083008063219f488b43d4b28c872ad348393e
+        reach_rgint_plants.parquet: 1f6c9a1c49d6e97e822c0deebae2643eb7d18bf5d8a3a2fb81e3db633aab08d4
+        reach_meta.json: d1ba5d8e8212123aebf80394b4e31e50d7c25235e2ab51bfd6c8fe1ed3de8d62
+        checks_reach.json: e0fe0b1009615bccf1e3cb35ac5b07edb463a1b225e85ee12783104f61494469
+    - date: "2026-10-19"
+      first_commit: 1253b4e
+      note: "reach at the pixel, the municipality and the region"
+      files:
+        reach_scale.parquet: 984102278a72015c0590357a8fb91cea6b50eabba6e216bb0478b7e5c6915dae
+        reach_scale_units.parquet: 1eba4ab67c4abec6525771f837e30bf2c706f8d0dc84b85455b788fd7e9a67d6
+        checks_scale.json: 02d6e97496ce106ec33e23e15d84f011164b36cac37a187bb0981248dffbd231
+    - date: "2026-10-20"
+      first_commit: 50b2865
+      note: "H2 predictors with irrigation and border share; no PAM column"
+      files:
+        predictors.parquet: 075180789f854e796c2d3ad06bfa82cced2f3f3a01c0b8615ed680cb7b4237d6

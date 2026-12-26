@@ -200,6 +200,8 @@ Outputs: `h2_mixed_effects`, `h2_model_fit`, `h2_rf_importance`, `h2_moran`.
 ## 7. Processing plants (verification 2)
 
 `bbp run plants` builds one national register (`interim/plants.parquet`, GeoParquet; `processed/plants.parquet`).
+This section describes the register of the paper (profile `paper`). Without that profile, the merged facilities
+file (`plants.facilities_csv`) is used when it is on disk. MAPA SIF rows carry no name.
 
 * **Sources.** ANP ethanol plants (cane and corn) and biodiesel plants (Painel Dinâmico, points); ANP biomethane
   open data (capacity per plant and month, production per state and month); CIBiogás biogas plants, ANEEL SIGA

@@ -6,6 +6,9 @@ One line per decision, newest first. Open items are at the end.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-23 | The paper uses the October 2026 plant register (1,940 records, 1,631 sites), not the merged facilities file | The reach tables and every plant number of the paper come from it; the merged file has other families and no site linking |
+| 2026-12-23 | The 30 m tables of the paper release are imported from the October 2026 run, not computed again (`bbp import-tables`) | The Collection 11 coverage rasters are no longer on disk; Collection 10.1 differs by more than the 0.5 % guard. The manifest marks each imported table with its run date |
+| 2026-12-23 | MAPA SIF slaughterhouses carry no name in any output; `publish` refuses a named one | Same rule as the database load, now also for the release files |
 | 2026-10-21 | Trend agreement (H1) between two five-year windows, 2008–2012 and 2020–2024, each source averaged over the window; change = ln(late / early) | Five-year means damp single-year noise in both sources; the earliest and latest full windows of the second-crop rasters (to 2024) |
 | 2026-10-21 | A unit enters the trend only with every year of both windows in both sources and ≥ 100 ha in all four means | A year dropped for a mesh mismatch would bias one window; tiny areas give large, meaningless log changes |
 | 2026-10-21 | Size of the change = mean \|Δlog\| of the two sources, bins at 10, 25, 50 %; area weights from the late declared area | Tests whether the disagreement on direction sits where little changed, without favouring either source |

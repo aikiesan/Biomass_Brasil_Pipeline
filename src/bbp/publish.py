@@ -18,6 +18,8 @@ import pandas as pd
 import bbp
 from bbp.checks import CheckLog
 from bbp.config import Config
+from bbp.imports import imported
+from bbp.monitor import is_sif_mask
 from bbp.release import current_manifest_path
 
 log = logging.getLogger("bbp")
@@ -99,8 +101,16 @@ def _input_rel_key(path: Path, cfg: Config) -> str:
 
 def publish(cfg: Config, ck: CheckLog) -> Path:
     stamp = dt.date.today().isoformat()
-    rel = cfg.out("release", f"bbp_v{bbp.__version__}_{stamp}", "x").parent
-    rel.mkdir(parents=True, exist_ok=True)
+    release_root = cfg.data_dir / "release"
+    release_root.mkdir(parents=True, exist_ok=True)
+    rel = release_root / f"bbp_v{bbp.__version__}_{stamp}"
+    try:
+        rel.mkdir(exist_ok=False)
+    except FileExistsError as exc:
+        raise FileExistsError(
+            f"Release folder already exists and will not be overwritten: {rel}. "
+            "Bump the version, run on a new date, or move the existing folder first."
+        ) from exc
 
     files = {}
     for name in TABLES:
@@ -109,9 +119,16 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
             ck.add(f"release_has_{name}", False, "table missing", severity="warn")
             continue
         df = pd.read_parquet(src)
+        if name == "plants" and "name" in df:
+            named = int(df.loc[is_sif_mask(df), "name"].notna().sum())
+            if not ck.add("release_sif_names_blank", named == 0,
+                          f"{named} MAPA SIF rows with a name" + ("; plants not written" if named else ""), named):
+                continue
         dst = rel / f"{name}.csv.gz"
         df.to_csv(dst, index=False, compression="gzip")
         files[dst.name] = {"rows": len(df), "columns": list(df.columns), "sha256": sha256(dst)}
+        if (origin := imported(cfg, src.name)) is not None:
+            files[dst.name]["imported"] = origin
 
     gpkg = _municipal_layer(cfg, rel)
     if gpkg is not None:
@@ -125,6 +142,8 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
             "failed": [c["name"] for c in data["checks"] if not c["passed"] and c["severity"] == "error"],
             "warnings": [c["name"] for c in data["checks"] if not c["passed"] and c["severity"] == "warn"],
         }
+        if (origin := imported(cfg, p.name)) is not None:
+            checks[data["stage"]]["imported"] = origin
 
     log.info("Hashing input files (MapBiomas rasters take a moment)...")
     manifest = {

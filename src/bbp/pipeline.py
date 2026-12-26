@@ -95,24 +95,31 @@ def stage_ingest(cfg: Config, ck: CheckLog, force: bool = False) -> None:
     ck.add("mapbiomas_years", years_present == cfg.years, f"{years_present[0]}–{years_present[-1]}", years_present)
 
     # ---- MapBiomas irrigation systems (H2 predictor) ----------------------------
-    if "mapbiomas_irrigation_xlsx" in cfg.raw["inputs"]:
+    if cfg.raw["inputs"].get("mapbiomas_irrigation_xlsx"):
         irr_xlsx = cfg.input_path("mapbiomas_irrigation_xlsx")
         out_irr = cfg.out("interim", "mapbiomas_irrigation_municipal.parquet")
-        if force or not _is_fresh(out_irr, [irr_xlsx]):
-            _write(mapbiomas.read_irrigation_xlsx(irr_xlsx, cfg.years), cfg, "interim",
-                   "mapbiomas_irrigation_municipal.parquet")
-        irr = pd.read_parquet(out_irr)
-        collections = sorted(irr["collection"].unique().tolist())
-        ck.add("irrigation_same_collection_as_coverage", collections == [int(cfg.section("mapbiomas")["collection"])],
-               f"irrigation collection(s) {collections}", collections)
-        outside = sorted(set(irr["geocode"]) - mesh_codes)
-        ck.add("irrigation_geocodes_in_mesh", not outside, f"{len(outside)} not in mesh", outside[:20])
-        ck.add("irrigation_non_negative", bool((irr["area_ha"] >= 0).all()))
-        per_mun = irr.groupby(["geocode", "year"])["area_ha"].sum()
-        mun_area = mb.groupby(["geocode", "year"])["area_ha"].sum()
-        over = per_mun[per_mun > mun_area.reindex(per_mun.index) * 1.001]
-        ck.add("irrigation_within_municipal_area", over.empty, f"{len(over)} municipality-years exceed the municipal area",
-               [list(map(int, k)) for k in over.index[:20]])
+        available = irr_xlsx.exists() or (not force and out_irr.exists())
+        if ck.add(
+            "mapbiomas_irrigation_file_exists",
+            available,
+            "" if irr_xlsx.exists() else f"missing: {irr_xlsx.name} (H2 runs without irrigated_share)",
+            severity="warn",
+        ):
+            if force or not _is_fresh(out_irr, [irr_xlsx]):
+                _write(mapbiomas.read_irrigation_xlsx(irr_xlsx, cfg.years), cfg, "interim",
+                       "mapbiomas_irrigation_municipal.parquet")
+            irr = pd.read_parquet(out_irr)
+            collections = sorted(irr["collection"].unique().tolist())
+            ck.add("irrigation_same_collection_as_coverage", collections == [int(cfg.section("mapbiomas")["collection"])],
+                   f"irrigation collection(s) {collections}", collections)
+            outside = sorted(set(irr["geocode"]) - mesh_codes)
+            ck.add("irrigation_geocodes_in_mesh", not outside, f"{len(outside)} not in mesh", outside[:20])
+            ck.add("irrigation_non_negative", bool((irr["area_ha"] >= 0).all()))
+            per_mun = irr.groupby(["geocode", "year"])["area_ha"].sum()
+            mun_area = mb.groupby(["geocode", "year"])["area_ha"].sum()
+            over = per_mun[per_mun > mun_area.reindex(per_mun.index) * 1.001]
+            ck.add("irrigation_within_municipal_area", over.empty, f"{len(over)} municipality-years exceed the municipal area",
+                   [list(map(int, k)) for k in over.index[:20]])
 
     # ---- clear Landsat observations (H2 cloud proxy; docs/gee/landsat_valid_observations.js) --
     if "landsat_valid_obs_dir" in cfg.raw["inputs"]:
@@ -545,7 +552,12 @@ def stage_area(cfg: Config, ck: CheckLog) -> None:
     pam = _read(cfg, "interim", "pam.parquet")
     sc_path = cfg.data_dir / "interim" / "second_crop_municipal.parquet"
     sc = pd.read_parquet(sc_path) if sc_path.exists() else None
-    ck.add("area_second_crop_available", sc is not None, "corn_2nd observed area will be empty", severity="warn")
+    ck.add(
+        "area_second_crop_available",
+        sc is not None,
+        f"{len(sc):,} rows" if sc is not None else "corn_2nd and cotton second-crop observed areas will be empty",
+        severity="warn",
+    )
 
     area = crop_area_table(attrs["geocode"], cfg.years, cfg.crops, mb, pam, sc)
     _write(area, cfg, "processed", "crop_area.parquet")
