@@ -6,6 +6,7 @@ One line per decision, newest first. Open items are at the end.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-26 | A new municipality's mapped area counts above municipality scale before its first PAM year (declared area 0; its parents hold it), and municipalities with changed boundaries leave the municipal N1 comparisons | The mapped area was dropped while the parents kept the whole declared area: national ratios were too low by up to 0.033 (cotton 2008), and by 0.005 (soybean), 0.011 (second-season corn) on average over 2020–2024 |
 | 2026-12-23 | The paper uses the October 2026 plant register (1,940 records, 1,631 sites), not the merged facilities file | The reach tables and every plant number of the paper come from it; the merged file has other families and no site linking |
 | 2026-12-23 | The 30 m tables of the paper release are imported from the October 2026 run, not computed again (`bbp import-tables`) | The Collection 11 coverage rasters are no longer on disk; Collection 10.1 differs by more than the 0.5 % guard. The manifest marks each imported table with its run date |
 | 2026-12-23 | MAPA SIF slaughterhouses carry no name in any output; `publish` refuses a named one | Same rule as the database load, now also for the release files |

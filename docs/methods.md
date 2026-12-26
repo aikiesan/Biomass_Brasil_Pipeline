@@ -21,8 +21,14 @@ Boa Esperança do Norte (MT) in 2025 (split from Nova Ubiratã and Sorriso; firs
 PAM year is therefore 2025, i.e. not yet published). Each is merged with its
 parent(s) into one AMC. At municipality scale, the new municipality and its
 parents are excluded for the years before its first PAM record
-(`processed/mesh_mismatch.parquet`); every coarser scale contains whole AMCs
-and is unaffected.
+(`processed/mesh_mismatch.parquet`), from the municipal area comparison and from
+the municipal comparisons of N1 (source effect, rank shift, deciles). Every
+coarser scale contains whole AMCs: there the mapped area of the new municipality
+is kept, with a declared area of 0, because PAM counts it inside the parents.
+
+Any other cell with mapped area and no PAM value (`...`) is left out of both
+sources at every scale. The check `observed_area_without_pam_value` reports how
+much area that is, and `observed_area_accounted_for` that nothing else is lost.
 
 ## 2. Observed area (MapBiomas)
 

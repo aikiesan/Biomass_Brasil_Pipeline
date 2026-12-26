@@ -1,6 +1,12 @@
 import pandas as pd
 
-from bbp.harmonise import build_amc, check_changes_against_mesh, mesh_mismatch_flags
+from bbp.harmonise import (
+    build_amc,
+    check_changes_against_mesh,
+    data_gaps,
+    first_record_year,
+    mesh_mismatch_flags,
+)
 
 CHANGES = [
     {"code": 5006275, "name": "Paraíso das Águas", "uf": "MS", "parents": [5000203, 5002951, 5003256], "installed": 2013},
@@ -29,3 +35,10 @@ def test_changes_checked_against_mesh():
                          "uf": ["MS", "MS", "MS", "MS", "MT", "MT", "MT", "SP"]})
     problems = check_changes_against_mesh(CHANGES, mesh)
     assert len(problems) == 1 and "5101837" in problems[0]
+
+
+def test_only_real_records_give_a_first_year():
+    flags = {2021: "not_available", 2022: "empty", 2023: "not_applicable", 2024: "zero", 2025: "ok"}
+    pam = pd.DataFrame({"table": 5457, "geocode": 5101837, "year": list(flags), "flag": list(flags.values())})
+    assert first_record_year(pam).loc[5101837] == 2024
+    assert data_gaps(pam)["year"].tolist() == [2021, 2022, 2023]

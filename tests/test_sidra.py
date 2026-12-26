@@ -4,9 +4,12 @@ import numpy as np
 import pandas as pd
 
 from bbp.ingest.sidra import (
+    _cell,
+    grid_problems,
     parse_sidra_rows,
     parse_value,
     read_table,
+    revised_years,
     stale_preliminary,
     subset_violations,
     tidy,
@@ -147,3 +150,28 @@ def test_subset_violations():
     df = parse_sidra_rows(_ppm_rows(["2024", "2025"], ["100", "10", "50", "60"]), 3939)
     bad = subset_violations(df, "Suíno - total", ["Suíno - matrizes de suínos"])
     assert bad.index.get_level_values("year").tolist() == [2025]
+
+
+def test_a_single_dot_before_three_digits_is_not_guessed():
+    assert parse_value("1.234")[1] == "unparsed:1.234"          # 1234 on the web, 1.234 in the API
+    assert parse_value("1.234.567") == (1234567.0, "ok") and parse_value("0.5") == (0.5, "ok")
+    assert parse_value(_cell(1.234)) == (1.234, "ok")           # a number cell of a spreadsheet is not text
+
+
+def _grid():
+    return pd.DataFrame([(g, y, p, "area") for g in (1, 2) for y in (2023, 2024) for p in ("soy", "corn")],
+                        columns=["geocode", "year", "product", "variable"])
+
+
+def test_grid_problems_by_year():
+    g = _grid()
+    assert grid_problems(g) == {"incomplete": [], "columns": [], "municipalities": []}
+    assert grid_problems(g.iloc[:-1])["incomplete"] == [2024]
+    assert grid_problems(g[~((g["year"] == 2024) & (g["product"] == "soy"))])["columns"] == [(2024, "soy", "area")]
+    assert grid_problems(g[~((g["year"] == 2024) & (g["geocode"] == 2))])["municipalities"] == [(2024, 2)]
+
+
+def test_revised_years_need_a_later_year_in_the_same_export():
+    df = pd.DataFrame({"year": [2023, 2024, 2025], "source_file": ["a", "a", "b"]})
+    assert revised_years(df, {"a": [2023, 2024], "b": [2025, 2025]}) == {2023}
+    assert revised_years(df.assign(source_file="c"), {"c": [2023, 2025]}) == {2023, 2024}

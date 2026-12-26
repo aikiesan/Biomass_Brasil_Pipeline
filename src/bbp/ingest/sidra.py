@@ -37,6 +37,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# "1.234" as text: 1234 in Brazilian notation, 1.234 in the API's. Neither is assumed.
+AMBIGUOUS_RE = re.compile(r"^-?\d{1,3}\.\d{3}$")
 YEAR_RE = re.compile(r"^(19|20)\d\d$")
 CODE_RE = re.compile(r"^\d{7}$")
 UNIT_RE = re.compile(r"\(([^()]*)\)\s*$")
@@ -64,6 +66,9 @@ def _cell(value) -> str:
         return ""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
+    if isinstance(value, float):  # a number cell is not ambiguous: 1.234 is written 1.2340
+        text = repr(value)
+        return f"{text}0" if AMBIGUOUS_RE.match(text) else text
     return str(value).strip()
 
 
@@ -73,6 +78,8 @@ def parse_value(raw: str) -> tuple[float, str]:
         return value, flag
     if raw == "":
         return np.nan, "empty"
+    if AMBIGUOUS_RE.match(raw):
+        return np.nan, f"unparsed:{raw}"
     try:
         return float(raw), "ok"
     except ValueError:
@@ -251,6 +258,34 @@ def stale_preliminary(df: pd.DataFrame, file_years: dict) -> dict[str, int]:
     stale_files = {f for f, yrs in file_years.items() if yrs and yrs[1] == prev}
     sel = df[(df["year"] == prev) & df["source_file"].isin(stale_files)]
     return {str(k): int(v) for k, v in sel["source_file"].value_counts().items() if v}
+
+
+def revised_years(df: pd.DataFrame, file_years: dict) -> set[int]:
+    """Years whose every cell comes from an export that also holds a later year (IBGE has revised them)."""
+    last = df["source_file"].astype(str).map({f: y[1] for f, y in file_years.items() if y})
+    return {int(y) for y, ok in (last > df["year"]).groupby(df["year"]).all().items() if ok}
+
+
+def grid_problems(df: pd.DataFrame) -> dict[str, list]:
+    """What a SIDRA table lacks, year by year (every year is a full grid of municipality x product x variable).
+
+    `incomplete`: years with missing or repeated cells; `columns`: (year, product, variable) present in other
+    years but not in that one; `municipalities`: (year, geocode) present in the year before but not in that one.
+    """
+    d = df[["geocode", "year", "product", "variable"]].astype({"product": str, "variable": str})
+    pairs = d[["year", "product", "variable"]].drop_duplicates()
+    every = set(pairs[["product", "variable"]].itertuples(index=False, name=None))
+    out: dict[str, list] = {"incomplete": [], "columns": [], "municipalities": []}
+    before: set[int] = set()
+    for year, g in d.groupby("year"):
+        have = set(pairs.loc[pairs["year"] == year, ["product", "variable"]].itertuples(index=False, name=None))
+        codes = set(g["geocode"])
+        if len(g) != len(codes) * len(have) or g.duplicated().any():
+            out["incomplete"].append(int(year))
+        out["columns"] += [(int(year), *c) for c in sorted(every - have)]
+        out["municipalities"] += [(int(year), int(c)) for c in sorted(before - codes)]
+        before = codes
+    return out
 
 
 def subset_violations(df: pd.DataFrame, total: str, parts: Sequence[str], tol: float = 1.0) -> pd.DataFrame:

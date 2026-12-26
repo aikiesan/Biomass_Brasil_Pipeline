@@ -134,6 +134,7 @@ imports:
     - date: "2026-10-15"
       first_commit: f6ac3a9
       note: "border share, irrigation and H2 models; PAM 2024 before the IBGE revision"
+      pam_preliminary: [2024]   # `bbp paper` warns when the rest of the run uses the revised year
       files:
         h2_mixed_effects.parquet: bfb8fc15c9585c1793e3798c0e09a9e12e114a40698c87ac728f13d681c5fbe8
         h2_model_fit.parquet: 5188eb5bb68e4319d7c7b5229124d0bd5de0638efe7730e04bf88441467635d1

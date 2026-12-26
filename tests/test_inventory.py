@@ -2,7 +2,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from bbp.inventory import factor_envelope, n1_table, yields_with_fallback
+from bbp.inventory import (
+    FACTORS,
+    factor_envelope,
+    n1_table,
+    rank_shift,
+    source_vs_factor_effect,
+    yields_with_fallback,
+)
+from bbp.paper import source_effect_by_decile
 
 SPEC = {"g": {"min": 1.0, "ref": 1.1, "max": 1.2}, "ts": {"min": 0.7, "ref": 0.8, "max": 0.9},
         "vs_ts": {"min": 0.8, "ref": 0.85, "max": 0.9}, "bmp": {"min": 150, "ref": 230, "max": 300}}
@@ -44,3 +52,22 @@ def test_n1_variants_differ_only_through_area():
     assert w.loc[2, "obs"] / w.loc[2, "dec"] == pytest.approx(50 / 40)  # ratio of areas
     assert w.loc[3, "dec"] == 0 and w.loc[3, "obs"] == pytest.approx(10 * 5.0 * ref)
     assert not np.isnan(w.values).any()
+
+
+def test_municipal_comparisons_leave_out_changed_boundaries():
+    codes = range(1, 25)
+    n1 = pd.DataFrame([{"geocode": g, "year": 2020, "crop": "soybean", "variant": v, "activity_declared_only": False,
+                        "n1_ref_nm3": 100.0 * g * (5 if v == "obs" and g == 24 else 1),
+                        **{f"n1_{k}_nm3": 1.0 + k.endswith("max") for k in
+                           ["min", "max", *(f"oat_{f}_{m}" for f in FACTORS for m in ("min", "max"))]}}
+                       for g in codes for v in ("dec", "obs")])
+    mism = pd.DataFrame({"geocode": [24], "year": [2020]})
+    assert source_vs_factor_effect(n1).loc[0, ["n_both", "source_share_gt10pct"]].tolist() == [24, 1 / 24]
+    kept = source_vs_factor_effect(n1, mism).iloc[0]
+    assert kept["n_both"] == 23 and kept["source_share_gt10pct"] == 0 and kept["sum_obs_nm3"] == kept["sum_dec_nm3"]
+    assert rank_shift(n1, mism).loc[0, "n_units"] == 23 and rank_shift(n1).loc[0, "n_units"] == 24
+    dec = source_effect_by_decile(n1, [2020], mismatch=mism)
+    assert dec["municipalities"].sum() == 23 and dec["p90_abs_log"].max() == 0
+    assert source_effect_by_decile(n1, [2020])["p90_abs_log"].max() > 0
+    # the same municipality in another year is compared
+    assert source_vs_factor_effect(n1, mism.assign(year=2019)).loc[0, "n_both"] == 24

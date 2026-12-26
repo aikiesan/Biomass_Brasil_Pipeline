@@ -9,6 +9,7 @@ import pytest
 from bbp.checks import CheckLog
 from bbp.config import load_config
 from bbp.imports import import_tables, imported
+from bbp.paper import h2_pam_mismatch
 from bbp.publish import publish
 
 
@@ -67,3 +68,16 @@ def test_publish_refuses_named_slaughterhouses(cfg):
     rel = publish(cfg, ck)
     assert not (rel / "plants.csv.gz").exists()
     assert "release_sif_names_blank" in [c.name for c in ck.failures]
+
+
+@pytest.mark.parametrize("newest, mixed", [(2025, {"h2_model_fit": [2024]}), (2024, {})])
+def test_h2_models_from_before_a_revision_are_reported(cfg, newest, mixed):
+    old = cfg.raw_root / "old" / "h2_model_fit.parquet"
+    pd.DataFrame({"crop": ["soybean"]}).to_parquet(old)
+    cfg.raw["imports"]["runs"] = [{"date": "2026-10-15", "pam_preliminary": [2024],
+                                   "files": {old.name: hashlib.sha256(old.read_bytes()).hexdigest()}}]
+    import_tables(cfg, CheckLog("imports"))
+    t = cfg.out("interim", "sidra", "t5457.parquet")
+    pd.DataFrame({"year": [2024], "source_file": ["x.csv"]}).to_parquet(t)
+    t.with_suffix(".meta.json").write_text(json.dumps({"file_years": {"x.csv": [2023, newest]}}), encoding="utf-8")
+    assert h2_pam_mismatch(cfg) == mixed

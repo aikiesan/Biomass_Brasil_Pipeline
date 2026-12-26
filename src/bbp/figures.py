@@ -37,6 +37,7 @@ from bbp.cartography import MAP_CRS, base_layers, boundaries, detail_box, extent
 from bbp.checks import CheckLog
 from bbp.config import Config
 from bbp.figstyle import Canvas, map_frame
+from bbp.harmonise import in_mismatch
 from bbp.paper import (
     PREDICTOR_LABELS,
     SCALE_LABELS,
@@ -1672,7 +1673,7 @@ def fig09_source_vs_factors(cfg: Config, ck: CheckLog, data: _Data, host=None):
 def fig10_source_effect_deciles(cfg: Config, ck: CheckLog, data: _Data, host=None):
     n1 = data.get("n1_municipal")
     years = summary_years(cfg)
-    d = source_effect_by_decile(n1, years)
+    d = source_effect_by_decile(n1, years, mismatch=data.get("mesh_mismatch"))
     if not ck.add("fig10_deciles", len(d) == 10, f"{len(d)} deciles", severity="warn"):
         return None
     FW, FH = fs.HALF_W, 82.0
@@ -1812,8 +1813,8 @@ def figS3_scatters(cfg: Config, ck: CheckLog, data: _Data, host=None):
     cv.text(12.0, 59.0, f"Second-season corn by municipality, {year}", fontsize=fs.FS_LABEL, fontweight="bold",
             va="bottom")
     b = _chart_axes(cv, 80.0, 11.0, 47.0, 47.0)
-    w = n1[n1["year"] == year].pivot_table(index=["geocode", "crop"], columns="variant", values="n1_ref_nm3",
-                                           observed=True).dropna(subset=["dec", "obs"])
+    n1 = n1[(n1["year"] == year) & ~in_mismatch(n1, data.get("mesh_mismatch"))]
+    w = n1.pivot_table(index=["geocode", "crop"], columns="variant", values="n1_ref_nm3", observed=True).dropna(subset=["dec", "obs"])
     tot = w.groupby(level="geocode").sum()
     tot = tot[(tot["dec"] > 0) & (tot["obs"] > 0)]
     _hexbin(b, np.log10(tot["dec"]), np.log10(tot["obs"]), "N$_{1,dec}$ (Nm³ CH$_4$ yr$^{-1}$)",

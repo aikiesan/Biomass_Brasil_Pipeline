@@ -84,3 +84,41 @@ def test_trend_landcover_reads_the_gap_against_the_cover():
     assert t["spearman_rho"].iloc[0] < -0.9
     q = t.set_index("quantile")["median_gap"]
     assert q[1] > q[4]
+
+
+# --- a municipality created after the series starts --------------------------
+# 3 was split from 1 in 2025: before that, PAM counts its area inside 1 while MapBiomas maps it apart
+ATTRS = pd.DataFrame({"geocode": [1, 2, 3], "amc_id": [1, 2, 1], "cd_rgint": [10, 10, 10], "uf": ["MT"] * 3,
+                      "created_after_start": [False, False, True]})
+MISMATCH = pd.DataFrame({"geocode": [1, 3], "year": [2024, 2024]})
+
+
+def _split(parent_dec=100.0):
+    return pd.DataFrame({"geocode": [1, 2, 3], "year": 2024, "crop": "soybean", "obs_source": "mapbiomas_coverage",
+                         "a_obs_ha": [70.0, 50.0, 30.0], "a_dec_ha": [parent_dec, 50.0, np.nan]})
+
+
+@pytest.mark.parametrize("scale", ["amc", "rgint", "uf", "nation"])
+def test_new_municipality_area_is_kept_above_municipality_scale(scale):
+    t = rc.aggregate(_split(), ATTRS, scale, MISMATCH)
+    assert t["a_obs_ha"].sum() == 150 and t["a_dec_ha"].sum() == 150
+    if scale == "amc":
+        assert t.set_index("unit").loc["1", ["a_obs_ha", "a_dec_ha"]].tolist() == [100, 100]
+
+
+def test_new_municipality_and_parent_stay_out_at_municipality_scale():
+    assert rc.aggregate(_split(), ATTRS, "municipality", MISMATCH)["unit"].tolist() == ["2"]
+
+
+def test_new_municipality_stays_out_when_the_parent_has_no_declared_value():
+    t = rc.aggregate(_split(np.nan), ATTRS, "nation", MISMATCH)
+    assert t["a_obs_ha"].item() == 50 and t["a_dec_ha"].item() == 50
+
+
+def test_other_cells_without_a_pam_value_are_left_out_and_reported():
+    a = _split()
+    a.loc[a["geocode"] == 2, "a_dec_ha"] = np.nan          # not a new municipality: PAM just has no value
+    t = rc.aggregate(a, ATTRS, "nation", MISMATCH)
+    lost = rc.unpaired_observed(a, ATTRS, MISMATCH)
+    assert t["a_obs_ha"].item() == 100 and lost["sum"].item() == 50 and lost["size"].item() == 1
+    assert t["a_obs_ha"].item() + lost["sum"].item() == a["a_obs_ha"].sum()
