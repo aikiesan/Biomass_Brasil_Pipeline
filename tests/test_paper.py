@@ -200,6 +200,23 @@ def test_figures_are_drawn_at_final_size(run):
     assert (cv.fw, w * 25.4) == (132.0, pytest.approx(132, abs=0.01)) and h * 25.4 < 190
 
 
+def test_review_copy_carries_no_name_and_the_figure_keeps_its_credit(tmp_path):
+    from bbp import figstyle as fs
+
+    fs.setup()
+    cv = fs.Canvas(100, 50)
+    cv.text(1, 5, f"SIRGAS 2000. MapBiomas Col. 11. {fs.CREDIT_CARTO}", fontsize=5)
+    cv.text(1, 15, f"Data: IBGE\n{fs.CREDIT_CARTO}", fontsize=5)
+    cv.text(1, 25, "CP2b factors", fontsize=5)
+    cv.save(tmp_path / "a", "fig", formats=("svg", "png"), dpi=72, release="bbp 0.1.0 · abc", title="Figure 1",
+            review_dir=tmp_path / "review")
+    named, review = ((tmp_path / d / "fig.svg").read_text(encoding="utf-8") for d in ("a", "review"))
+    assert fs.CREDIT_CARTO in named and "abc" in named
+    assert not any(w in review for w in ("CP2b", "NIPE", "Unicamp", "Cartography", "abc"))
+    assert "MapBiomas Col. 11.<" in review and "Conversion factors" in review
+    assert b"bbp" not in (tmp_path / "review" / "fig.png").read_bytes()
+
+
 def test_maps_share_one_true_scale():
     from bbp.figstyle import Canvas
 

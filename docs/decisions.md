@@ -6,6 +6,7 @@ One line per decision, newest first. Open items are at the end.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-26 | Figures say "maize", as the paper does (table keys stay `corn_*`), and each is also written to `data/paper/figures_review` without the cartography credit, project name or release | One word for the crop across text and figures; the journal reviews double-anonymous |
 | 2026-12-26 | H2 is fitted again on the revised PAM 2024, with the border share of all mapped crops for each crop, and without it for second-season corn | The crop-level share of October 2026 was not kept and needs the 30 m rasters. On the same data the region's share of the variance moves by at most 0.015, and the text's numbers do not change |
 | 2026-12-26 | The release carries `livestock` (IBGE PPM), without production value and without IBGE's fish total | The national dataset includes the livestock series; the fish total is filled only from 2025 and would count the species twice |
 | 2026-12-26 | A new municipality's mapped area counts above municipality scale before its first PAM year (declared area 0; its parents hold it), and municipalities with changed boundaries leave the municipal N1 comparisons | The mapped area was dropped while the parents kept the whole declared area: national ratios were too low by up to 0.033 (cotton 2008), and by 0.005 (soybean), 0.011 (second-season corn) on average over 2020–2024 |

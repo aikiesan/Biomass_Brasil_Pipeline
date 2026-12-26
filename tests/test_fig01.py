@@ -67,7 +67,7 @@ def test_fig01_draws_the_land_cover_and_its_variant(run, tmp_path):
     passed = {c.name for c in ck.checks if c.passed}
     assert {"fig01_landcover_2024", "fig01_landcover_2025"} <= passed
     caption = (tmp_path / "paper" / "captions.md").read_text(encoding="utf-8")
-    assert "Study area at three resolutions" in caption and "2nd-season corn (2.0 of the 2.0 Mha" in caption
+    assert "Study area at three resolutions" in caption and "2nd-season maize (2.0 of the 2.0 Mha" in caption
 
 
 def test_fig01_without_rasters_still_draws_the_base_map(run):

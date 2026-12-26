@@ -1810,7 +1810,7 @@ def figS3_scatters(cfg: Config, ck: CheckLog, data: _Data, host=None):
     a = _chart_axes(cv, 12.0, 11.0, 47.0, 47.0)
     u = units[(units["crop"] == SECOND_CROP) & (units["year"] == year) & (units["presence"] == "both")]
     _hexbin(a, np.log10(u["a_dec_ha"]), np.log10(u["a_obs_ha"]), "Declared (ha)", "Observed (ha)")
-    cv.text(12.0, 59.0, f"Second-season corn by municipality, {year}", fontsize=fs.FS_LABEL, fontweight="bold",
+    cv.text(12.0, 59.0, f"Second-season maize by municipality, {year}", fontsize=fs.FS_LABEL, fontweight="bold",
             va="bottom")
     b = _chart_axes(cv, 80.0, 11.0, 47.0, 47.0)
     n1 = n1[(n1["year"] == year) & ~in_mismatch(n1, data.get("mesh_mismatch"))]
@@ -1924,7 +1924,7 @@ def figS_n1_levels(cfg: Config, ck: CheckLog, data: _Data, host=None):
     cv.text(1.0, LEG - 1.0, "N1, thousand Nm³ CH4 per km² per year", fontsize=fs.FS_TITLE, va="top")
     cv.legend(1.0, LEG - 4.4, [("", rows[:half])], header=None)
     cv.legend(30.0, LEG - 4.4, [("", rows[half:])], header=None)
-    cv.text(62.0, LEG - 4.4, f"Crop residues, observed area (MapBiomas Col. 11 {year}; 2nd-season corn: second-crop "
+    cv.text(62.0, LEG - 4.4, f"Crop residues, observed area (MapBiomas Col. 11 {year}; 2nd-season maize: second-crop "
             "layer),\nCP2b reference factors. Classes: quantiles 20–95 % of the municipal density, the same\non "
             f"the three maps. IBGE areas and mesh 2025. {fs.CREDIT_CARTO}", fontsize=fs.FS_CRED - 0.2,
             color=fs.MUTED, va="top", linespacing=1.3)
@@ -2306,19 +2306,21 @@ def build(cfg: Config, ck: CheckLog, only: list[int | str] | None = None) -> lis
                    [round(cv.fw, 1), round(cv.fh, 1)], severity="warn")
             stem = file_name(key) + (f"_{variant}" if variant else "")
             paths = cv.save(folder, stem, formats, dpi, panels_dir=out_dir(cfg) / "panels" / stem, release=release,
-                            title=f"Figure {key}: {name.replace('_', ' ')}")
+                            title=f"Figure {key}: {name.replace('_', ' ')}",
+                            review_dir=out_dir(cfg) / "figures_review")
             sizes[stem] = (round(cv.fw, 1), round(cv.fh, 1))
             ck.add(f"{tag}_written", all(p.stat().st_size > 0 for p in paths), ", ".join(p.name for p in paths))
             if spec.get("legibility_check", True):
                 for p in paths:
-                    if p.suffix == ".png":
+                    if p.suffix == ".png" and p.parent == folder:
                         fs.simulate(p, out_dir(cfg) / "figures_check")
             written += paths
     if not only:                                   # a full run: drop figures of an older numbering
         import shutil
 
         stems = {p.stem for p in written}
-        stale = [p for p in folder.glob("fig*") if p.is_file() and p.stem not in stems]
+        stale = [p for d in (folder, out_dir(cfg) / "figures_review") for p in d.glob("fig*")
+                 if p.is_file() and p.stem not in stems]
         stale_panels = [p for p in (out_dir(cfg) / "panels").glob("fig*") if p.is_dir() and p.name not in stems]
         for p in stale:
             p.unlink()
