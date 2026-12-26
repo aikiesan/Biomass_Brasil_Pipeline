@@ -6,6 +6,8 @@ One line per decision, newest first. Open items are at the end.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-26 | H2 is fitted again on the revised PAM 2024, with the border share of all mapped crops for each crop, and without it for second-season corn | The crop-level share of October 2026 was not kept and needs the 30 m rasters. On the same data the region's share of the variance moves by at most 0.015, and the text's numbers do not change |
+| 2026-12-26 | The release carries `livestock` (IBGE PPM), without production value and without IBGE's fish total | The national dataset includes the livestock series; the fish total is filled only from 2025 and would count the species twice |
 | 2026-12-26 | A new municipality's mapped area counts above municipality scale before its first PAM year (declared area 0; its parents hold it), and municipalities with changed boundaries leave the municipal N1 comparisons | The mapped area was dropped while the parents kept the whole declared area: national ratios were too low by up to 0.033 (cotton 2008), and by 0.005 (soybean), 0.011 (second-season corn) on average over 2020–2024 |
 | 2026-12-23 | The paper uses the October 2026 plant register (1,940 records, 1,631 sites), not the merged facilities file | The reach tables and every plant number of the paper come from it; the merged file has other families and no site linking |
 | 2026-12-23 | The 30 m tables of the paper release are imported from the October 2026 run, not computed again (`bbp import-tables`) | The Collection 11 coverage rasters are no longer on disk; Collection 10.1 differs by more than the 0.5 % guard. The manifest marks each imported table with its run date |
@@ -29,7 +31,7 @@ One line per decision, newest first. Open items are at the end.
 | 2026-10-19 | Reach pairs of the paper: cane → mill, 2nd-season corn → corn ethanol, soybean → biodiesel, all crops → biogas, all crops → biomethane; pasture → slaughterhouse and cane → bagasse power left out of the default | The five conclusions of verification 2; other pairs can be added in `plants.reach.pairs` |
 | 2026-10-15 | N1_rec (reconciled variant) out of the paper | Keeps H3 declared vs observed; reconciliation is future work |
 | 2026-10-15 | Census of Agriculture 2017 out of the paper | Not on disk; mentioned in the discussion as future validation |
-| 2026-10-15 | Border share from **Collection 11** coverage rasters, reference years 2020–2024 (`bbp border-share`); the Collection 10 rasters of the ABIOVE project (ILUC_NIPE) are not used | One collection for the whole paper; the Col. 10 rasters differ from the Col. 11 statistics by 1–3 % per municipality. A guard rejects rasters that do not reproduce the Col. 11 municipal statistics |
+| 2026-10-15 | Border share from **Collection 11** coverage rasters, reference years 2020–2024 (`bbp border-share`); the Collection 10 rasters of the ABIOVE project (ILUC_NIPE) are not used | One collection for the whole paper. A guard rejects rasters that do not reproduce the Col. 11 municipal statistics |
 | 2026-10-15 | Border = boundary between two municipalities; coastline and national border excluded | No neighbour to misattribute area to |
 | 2026-10-15 | Cloud proxy = mean clear Landsat 5/7/8/9 C2 observations per crop pixel and year, exported from Earth Engine (`docs/gee/landsat_valid_observations.js`) | MapBiomas classifies each year from these scenes; fewer clear observations = harder classification |
 | 2026-10-15 | Irrigated share from MapBiomas Col. 11 irrigation systems (municipal statistics) | Same collection as the coverage areas; checked (collection, mesh, within municipal area) |
@@ -57,7 +59,7 @@ One line per decision, newest first. Open items are at the end.
 3. Second-crop layer verification: mention the proprietary cross-check or use only PAM 839 + MapBiomas accuracy?
 4. Final crop list — cotton added as area-only (see above); does it go in the paper?
 5. Area method: geodesic (implemented for the rasters) vs EPSG:5880 — report the Polyconic bias per biome as a methods check (not implemented yet).
-6. H2 predictors: border share and cloud proxy implemented; waiting for the Col. 11 coverage rasters 2020–2024 and the GEE export.
+6. H2 predictors: the cloud proxy (clear Landsat observations) is implemented but was never exported from GEE, so no model uses it.
 7. Outputs still to add from outline §2.8: COG for the aggregated rasters, GeoParquet next to the GeoPackage (PostGIS load and STAC done).
-8. Re-export 2024 of every SIDRA table: the 2024 values on disk come from exports in which 2024 was still preliminary (warning `sidra_<t>_2024_not_from_a_preliminary_export`).
+8. ~~Re-export 2024 of every SIDRA table~~ — done 2026-12-26 from the SIDRA API (`04_IBGE_Tabelas/SIDRA_API_2026-12-26`, 2024 and 2025), listed last in every table.
 9. Cut-off dates of the ANP ethanol/biodiesel exports and of the MapBiomas infrastructure layers (CIBiogás, ANEEL, SIF): not recorded yet (`cutoff: null`, warning in `checks_plants.json`).

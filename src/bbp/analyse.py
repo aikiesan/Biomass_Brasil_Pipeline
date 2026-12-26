@@ -35,8 +35,9 @@ MIN_LEVEL = 30  # biome levels with fewer municipality-years are pooled as "Othe
 
 
 def model_frame(units: pd.DataFrame, pred: pd.DataFrame, border: pd.DataFrame | None, years: list[int],
-                crop: str) -> pd.DataFrame:
-    """One row per municipality x year for `crop`: response + predictors, complete cases only."""
+                crop: str, without: list[str] | None = None) -> pd.DataFrame:
+    """One row per municipality x year for `crop`: response + predictors, complete cases only. Predictors named in
+    `without` stay out of the model, and municipalities are not dropped for missing them."""
     u = units[(units["scale"] == "municipality") & (units["crop"] == crop) & units["year"].isin(years)].copy()
     u = u[np.isfinite(u["log_ratio"])]
     u["geocode"] = u["unit"].astype("int64")
@@ -49,7 +50,7 @@ def model_frame(units: pd.DataFrame, pred: pd.DataFrame, border: pd.DataFrame | 
         df["log_double_crop"] = np.log1p(df["double_crop_intensity"].clip(lower=0, upper=10).fillna(0))
     if "landsat_valid_obs" in df:
         df["log_landsat_valid_obs"] = np.log1p(df["landsat_valid_obs"])
-    numeric = [c for c in NUMERIC if c in df and df[c].notna().any()]
+    numeric = [c for c in NUMERIC if c in df and c not in (without or []) and df[c].notna().any()]
     df = df.dropna(subset=["log_ratio", "dominant_biome", "cd_rgint", *numeric]).copy()
     df.attrs["numeric"] = numeric
     return df

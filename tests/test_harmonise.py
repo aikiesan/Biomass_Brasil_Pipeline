@@ -42,3 +42,29 @@ def test_only_real_records_give_a_first_year():
     pam = pd.DataFrame({"table": 5457, "geocode": 5101837, "year": list(flags), "flag": list(flags.values())})
     assert first_record_year(pam).loc[5101837] == 2024
     assert data_gaps(pam)["year"].tolist() == [2021, 2022, 2023]
+
+
+def _ppm(product, unit, value, variable="Produção", year=2024, geocode=1):
+    return {"geocode": geocode, "year": year, "product": product, "unit": unit, "value": value, "flag": "ok",
+            "variable": variable, "preliminary": False}
+
+
+def test_livestock_is_one_long_table_in_physical_units():
+    from bbp.harmonise import livestock
+
+    tables = {
+        "74": pd.DataFrame([_ppm("Leite (Mil litros)", "Mil litros", 10),
+                            _ppm("Leite", "Mil Reais", 99, "value_thousand_brl")]),
+        "3939": pd.DataFrame([_ppm("Suíno - total", "Cabeças", 5), _ppm("Suíno - matrizes de suínos", "Cabeças", 2),
+                              _ppm("Suíno - total", "Cabeças", 6, year=2025)]),
+        "3940": pd.DataFrame([_ppm("Peixes (Quilogramas)", "Quilogramas", 7),
+                              _ppm("Tilápia (Quilogramas)", "Quilogramas", 7),
+                              _ppm("Outros (rã, siri)", None, 0)])}
+    specs = {"74": {}, "3939": {"subsets": [{"total": "Suíno - total", "parts": ["Suíno - matrizes de suínos"]}]},
+             "3940": {"expected_empty": ["Peixes", "Peixes (Quilogramas)"]}}
+    out = livestock(tables, specs, [2023, 2024])
+    # no R$, no fish total (it holds the species), no year outside the period; the unit is in its own column only
+    assert out[["sidra_table", "product", "unit", "value"]].fillna("").values.tolist() == [
+        [74, "Leite", "Mil litros", 10], [3939, "Suíno - matrizes de suínos", "Cabeças", 2],
+        [3939, "Suíno - total", "Cabeças", 5], [3940, "Outros (rã, siri)", "", 0], [3940, "Tilápia", "Quilogramas", 7]]
+    assert out.set_index("product")["subset_of"].dropna().to_dict() == {"Suíno - matrizes de suínos": "Suíno - total"}

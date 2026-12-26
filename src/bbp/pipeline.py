@@ -445,7 +445,7 @@ def stage_border_share(cfg: Config, ck: CheckLog, years: list[int] | None = None
         med = float(agree["rel"].abs().median()) if len(agree) else float("nan")
         ok = ck.add(f"border_share_{year}_raster_matches_collection_{cfg.section('mapbiomas')['collection']}",
                     med <= tol, f"median |raster/statistics − 1| = {med:.3%} over {len(agree)} municipality-crops "
-                    f"(≤ {tol:.1%} expected for the same collection; 1–3 % for another)", med)
+                    f"(≤ {tol:.1%} expected for the same collection)", med)
         if not ok:
             _write(table, cfg, "interim", f"border_share_rejected_{year}.parquet")
             continue
@@ -519,6 +519,31 @@ def stage_plants(cfg: Config, ck: CheckLog) -> None:
 # ---------------------------------------------------------------------------
 # harmonise
 # ---------------------------------------------------------------------------
+def _livestock(cfg: Config, ck: CheckLog, municipalities: set[int]) -> None:
+    """processed/livestock.parquet: the PPM tables of the registry as one long table (release file)."""
+    from bbp import harmonise as hm
+
+    specs = {str(t): s for t, s in cfg.section("sidra").items() if s.get("survey") == "PPM"}
+    paths = {t: cfg.data_dir / "interim" / "sidra" / f"t{t}.parquet" for t in specs}
+    missing = [t for t, p in paths.items() if not p.exists()]
+    if not ck.add("livestock_tables_found", bool(specs) and not missing, f"PPM tables missing: {missing}" if missing
+                  else f"PPM tables {', '.join(specs)}", missing, severity="warn"):
+        return
+    live = hm.livestock({t: pd.read_parquet(p) for t, p in paths.items()}, specs, cfg.years)
+    keys = ["geocode", "year", "sidra_table", "product"]
+    dup = int(live.duplicated(keys).sum())
+    ck.add("livestock_one_row_per_cell", dup == 0, f"{dup} repeated municipality x year x product cells", dup)
+    units = live.groupby(["sidra_table", "product"], observed=True)["unit"].nunique(dropna=False)
+    ck.add("livestock_one_unit_per_product", bool((units == 1).all()), f"{units[units != 1].to_dict()}")
+    outside = sorted(set(live["geocode"]) - municipalities)
+    ck.add("livestock_municipalities_in_mesh", not outside, f"{len(outside)} codes outside the mesh", outside[:50])
+    years = live.groupby("sidra_table", observed=True)["year"].agg(["min", "max", "nunique"])
+    gaps = [t for t, r in years.iterrows() if r["max"] != cfg.years[-1] or r["nunique"] != r["max"] - r["min"] + 1]
+    ck.add("livestock_years_complete", not gaps, "; ".join(f"{t}: {r['min']}-{r['max']}" for t, r in years.iterrows()),
+           gaps)
+    _write(live, cfg, "processed", "livestock.parquet")
+
+
 def stage_harmonise(cfg: Config, ck: CheckLog) -> None:
     from bbp import harmonise as hm
 
@@ -549,6 +574,7 @@ def stage_harmonise(cfg: Config, ck: CheckLog) -> None:
     _write(attrs, cfg, "processed", "municipality_attributes.parquet")
     mism = hm.mesh_mismatch_flags(cfg.years, changes, first_year)
     _write(mism, cfg, "processed", "mesh_mismatch.parquet")
+    _livestock(cfg, ck, set(attrs["geocode"]))
     ck.add("amc_partition", attrs["amc_id"].notna().all() and attrs["geocode"].is_unique)
 
 
@@ -736,12 +762,19 @@ def stage_analyse(cfg: Config, ck: CheckLog) -> None:
         ck.add(f"h2_predictor_{name}", present, "" if present else "not available: model runs without it",
                severity="warn")
 
+    without = spec.get("without_predictors") or {}
+    unknown = sorted((set(without) - set(cfg.crops)) | {p for ps in without.values() for p in ps} - set(an.NUMERIC))
+    ck.add("h2_without_predictors_known", not unknown, f"analyse.without_predictors: {unknown or without}", unknown)
+    if "border_share_1km" in pred or border is not None:
+        ck.add("h2_border_share_per_crop", border is not None, "" if border is not None else
+               "no crop-level border share: the share of all mapped crops stands in for each crop", severity="warn")
+
     geom = gpd.read_parquet(cfg.data_dir / "interim" / "municipalities_geom.parquet").set_index("geocode").geometry
     neighbours = an.queen_neighbours(geom)
 
     coefs, fits, imps, morans = [], [], [], []
     for crop in crops:
-        df = an.model_frame(units, pred, border, years, crop)
+        df = an.model_frame(units, pred, border, years, crop, without.get(crop))
         if not ck.add(f"h2_{crop}_enough_observations", len(df) >= min_n, f"{len(df)} municipality-years", len(df),
                       severity="warn"):
             continue

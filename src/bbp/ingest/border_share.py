@@ -264,8 +264,8 @@ def collection_agreement(table: pd.DataFrame, coverage: pd.DataFrame, classes: d
     """Raster crop area vs the municipal statistics, per municipality, year and crop.
 
     The MapBiomas statistics are computed from the same rasters, so rasters of the configured
-    collection reproduce them to a fraction of a percent; rasters of another collection differ by
-    1–3 % per municipality. This is the guard against mixing collections.
+    collection reproduce them to a fraction of a percent; rasters of another collection
+    differ by more. This is the guard against mixing collections.
     """
     by_crop = {}
     for cls, crop in classes.items():

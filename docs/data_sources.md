@@ -61,11 +61,13 @@ records the requests and the date. Append the files to `files` as above.
 * PPM 3939: 4 municipality-years where a subset exceeds its total: sows above
   all swine in Itaquara-BA 2021; hens above all poultry in Primavera-PE 2020,
   Japeri-RJ 2017 and Andradina-SP 2023 — reported, not corrected.
-* PPM 3940: the fish aggregate ("Peixes", "Peixes (Quilogramas)") is empty in
-  every year; sum the species.
+* PPM 3940: the fish aggregate ("Peixes", "Peixes (Quilogramas)") is empty
+  until 2024 and filled for 2025; sum the species.
 * PAM 2025: Divinópolis de Goiás (5208301) has no statistics ("...") for 2025.
-* The 2024 values of every table come from exports in which 2024 was the
-  newest, preliminary year: re-export 2024 (decisions, open item 8).
+* IBGE revised 2024 in 2026. 2024 and 2025 of every table now come from the API export of
+  2026-12-26 (`04_IBGE_Tabelas/SIDRA_API_2026-12-26`, listed last, so it wins). National declared
+  area of the earlier 2024 values against the revised ones: citrus −0.42 %, coffee +0.15 %,
+  second-season corn +0.21 %, sugarcane +0.31 %, soybean and cotton 0.
 * SNIS: CO119 ≠ CO111 + CO115 in 15 municipality-years (2008: 3, 2009: 6, 2010: 3,
   2014: 1, 2021: 2), e.g. Presidente Prudente-SP 2009 (CO111 1,416 vs CO119 72,468) —
   reported, kept as published.
