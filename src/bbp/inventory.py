@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from bbp.harmonise import in_mismatch
+from bbp.reconcile import declared_in_parents
 
 FACTORS = ("g", "ts", "vs_ts", "bmp")
 
@@ -80,6 +81,31 @@ def n1_table(area: pd.DataFrame, attrs: pd.DataFrame, crops: dict, factors: dict
     out = pd.concat(frames, ignore_index=True)
     out["variant"] = out["variant"].astype("category")
     return out
+
+
+def national_n1(n1: pd.DataFrame, area: pd.DataFrame, attrs: pd.DataFrame, mismatch: pd.DataFrame | None = None) -> pd.DataFrame:
+    """National N1 per year over the cells both sources cover, for the national ratio N1_obs / N1_dec.
+
+    `n1_table` gives an observed cell an N1 from a regional yield where PAM has no value, so the plain sums
+    compare more cells on the observed side. Here a (municipality, year, crop) cell enters only with a value in
+    both variants, by the rule of reconcile.aggregate: a new municipality counts in the years PAM holds its area
+    inside its parents. Crops without an observed area are equal in both variants and all enter.
+    `unpaired_*`: the observed cells left out.
+    """
+    key = ["geocode", "year", "crop"]
+    w = n1.pivot_table(index=[*key, "activity_declared_only"], columns="variant", values="n1_ref_nm3",
+                       observed=True).reindex(columns=["dec", "obs"]).reset_index()
+    a = area.loc[area["obs_source"] != "none", [*key, "a_dec_ha"]]
+    a = a.assign(crop=a["crop"].astype(str), paired=declared_in_parents(a, attrs, mismatch)["a_dec_ha"])
+    w = w.merge(a, on=key, how="left")
+    in_parents = w["a_dec_ha"].isna() & w["paired"].notna()
+    both = w["activity_declared_only"] | (w["obs"].notna() & w["paired"].notna() & (w["dec"].notna() | in_parents))
+    left = w[~both & (w["obs"] > 0)].groupby("year")["obs"]
+    out = w[both].groupby("year")[["dec", "obs"]].sum().add_suffix("_nm3")
+    out["ratio"] = out["obs_nm3"] / out["dec_nm3"]
+    out["unpaired_cells"] = left.size().reindex(out.index).fillna(0).astype(int)
+    out["unpaired_obs_nm3"] = left.sum().reindex(out.index).fillna(0.0)
+    return out.reset_index()
 
 
 def source_vs_factor_effect(n1: pd.DataFrame, mismatch: pd.DataFrame | None = None) -> pd.DataFrame:

@@ -6,6 +6,7 @@ from bbp.inventory import (
     FACTORS,
     factor_envelope,
     n1_table,
+    national_n1,
     rank_shift,
     source_vs_factor_effect,
     yields_with_fallback,
@@ -71,3 +72,24 @@ def test_municipal_comparisons_leave_out_changed_boundaries():
     assert source_effect_by_decile(n1, [2020])["p90_abs_log"].max() > 0
     # the same municipality in another year is compared
     assert source_vs_factor_effect(n1, mism.assign(year=2019)).loc[0, "n_both"] == 24
+
+
+def test_national_ratio_pairs_the_cells():
+    # 1, 2: both sources; 3: mapped, PAM has no value; 4: new municipality, inside its parent 1 in PAM until 2021
+    area = pd.DataFrame({"geocode": [1, 2, 3, 4], "year": 2020, "crop": "corn_2nd",
+                         "a_obs_ha": [100.0, 50.0, 30.0, 20.0], "a_dec_ha": [110.0, 40.0, np.nan, np.nan],
+                         "prod_t": [550.0, 200.0, np.nan, np.nan], "obs_source": "mapbiomas_second_crop"})
+    attrs = pd.DataFrame({"geocode": [1, 2, 3, 4], "cd_rgint": 10, "uf": "MT", "amc_id": [1, 2, 3, 1],
+                          "created_after_start": [False, False, False, True]})
+    mismatch = pd.DataFrame({"geocode": [1, 4], "year": [2020, 2020]})
+    n1 = n1_table(area, attrs, {"corn_2nd": {"feedstock": "PALHA_MILHO"}}, {"feedstocks": {"PALHA_MILHO": SPEC}},
+                  ["rgint", "uf", "nation"])
+    ref = factor_envelope(SPEC)["ref"]
+    t = national_n1(n1, area, attrs, mismatch).set_index("year").loc[2020]
+    y = 750 / 150                                                  # yield of the region, for 3 and 4
+    assert t["dec_nm3"] == pytest.approx(750 * ref)
+    assert t["obs_nm3"] == pytest.approx((100 * 5 + 50 * 5 + 20 * y) * ref)   # 4 stays, 3 does not
+    assert t["unpaired_cells"] == 1 and t["unpaired_obs_nm3"] == pytest.approx(30 * y * ref)
+    # what is left out and what is kept is the whole table
+    whole = n1[n1["variant"] == "obs"]["n1_ref_nm3"].sum()
+    assert t["obs_nm3"] + t["unpaired_obs_nm3"] == pytest.approx(whole)

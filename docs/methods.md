@@ -25,6 +25,9 @@ parents are excluded for the years before its first PAM record
 the municipal comparisons of N1 (source effect, rank shift, deciles). Every
 coarser scale contains whole AMCs: there the mapped area of the new municipality
 is kept, with a declared area of 0, because PAM counts it inside the parents.
+If one of several parents has no PAM value for a crop and year, the declared area
+of the group is unknown, and the whole group is left out of both sources (no case
+in the 2008–2024 data).
 
 Any other cell with mapped area and no PAM value (`...`) is left out of both
 sources at every scale. The check `observed_area_without_pam_value` reports how
@@ -208,7 +211,11 @@ Outputs: `h2_mixed_effects`, `h2_model_fit`, `h2_rf_importance`, `h2_moran`.
   |ln(N1_obs/N1_dec)| across municipalities, compared with ln(N1_max/N1_min)
   and the OAT widths. Rank shift: Spearman ρ and top-decile turnover of total
   municipal N1, using only municipality × crop cells present in both variants.
-* National N1 totals are computed but are **not** a result of the paper.
+* National N1 ratio (N1_obs/N1_dec): only cells with a value in both sources, by
+  the rule of section 1. An observed cell with no PAM value has an N1 from a
+  regional yield in `n1_municipal` and in the national totals of `numbers.json`,
+  but does not enter the ratio (`n1_national_paired_cells` counts them). The
+  totals themselves are **not** a result of the paper.
 
 ## 7. Processing plants (verification 2)
 

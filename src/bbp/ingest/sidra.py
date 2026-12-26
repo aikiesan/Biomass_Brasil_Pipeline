@@ -261,9 +261,9 @@ def stale_preliminary(df: pd.DataFrame, file_years: dict) -> dict[str, int]:
 
 
 def revised_years(df: pd.DataFrame, file_years: dict) -> set[int]:
-    """Years whose every cell comes from an export that also holds a later year (IBGE has revised them)."""
+    """Years with any cell from an export that also holds a later year: IBGE has revised them, wholly or in part."""
     last = df["source_file"].astype(str).map({f: y[1] for f, y in file_years.items() if y})
-    return {int(y) for y, ok in (last > df["year"]).groupby(df["year"]).all().items() if ok}
+    return {int(y) for y, ok in (last > df["year"]).groupby(df["year"]).any().items() if ok}
 
 
 def grid_problems(df: pd.DataFrame) -> dict[str, list]:

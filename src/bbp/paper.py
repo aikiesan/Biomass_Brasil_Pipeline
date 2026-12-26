@@ -30,6 +30,7 @@ import bbp
 from bbp.checks import CheckLog
 from bbp.config import Config
 from bbp.harmonise import in_mismatch
+from bbp.inventory import national_n1
 
 log = logging.getLogger("bbp")
 
@@ -354,9 +355,16 @@ def numbers(cfg: Config, t: dict[str, pd.DataFrame], years: list[int]) -> dict:
         "n1_national_bnm3_ch4_observed_crops": {v: obs_only[v].to_dict() for v in ("dec", "obs")
                                                 if v in obs_only.index.get_level_values(0)},
     }
-    if {"dec", "obs"} <= set(tot.index.get_level_values(0)):
-        r = (tot["obs"] / tot["dec"]).reindex(cfg.years)
+    if "crop_area" in t:
+        # the totals above hold every cell; the ratio only cells with a value in both sources
+        nat = national_n1(n1, t["crop_area"], attrs, t["mesh_mismatch"]).set_index("year")
+        r = nat["ratio"].reindex(cfg.years)
         h3["n1_national_ratio_obs_dec"] = {**_summary(r), "summary_years_mean": r.reindex(years).mean()}
+        h3["n1_national_paired_cells"] = {
+            "note": "cells with a value in both sources; unpaired: mapped area where PAM has no value",
+            "bnm3_ch4": {v: (nat[f"{v}_nm3"] / 1e9).to_dict() for v in ("dec", "obs")},
+            "unpaired_cells": nat["unpaired_cells"].to_dict(),
+            "unpaired_obs_bnm3_ch4": (nat["unpaired_obs_nm3"] / 1e9).to_dict()}
     tab4 = table_effects(t["source_vs_factor_effect"], years, crops)
     h3["source_vs_factor"] = {row.pop("crop"): row for row in tab4.drop(columns="years").to_dict("records")}
     rs = t["rank_shift"].set_index("year")

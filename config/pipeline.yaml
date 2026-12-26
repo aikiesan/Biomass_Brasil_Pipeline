@@ -123,6 +123,7 @@ sidra:
   3940:
     survey: PPM
     description: "Aquaculture (from 2013); unit in the product name"
+    first_year: 2013      # the other tables start with the period
     files:
       - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/TABELA_3940_2008A2024.xlsx"
       - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_2025/tabela3940_PPM_2025.xlsx"

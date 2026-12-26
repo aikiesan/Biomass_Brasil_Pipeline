@@ -175,3 +175,8 @@ def test_revised_years_need_a_later_year_in_the_same_export():
     df = pd.DataFrame({"year": [2023, 2024, 2025], "source_file": ["a", "a", "b"]})
     assert revised_years(df, {"a": [2023, 2024], "b": [2025, 2025]}) == {2023}
     assert revised_years(df.assign(source_file="c"), {"c": [2023, 2025]}) == {2023, 2024}
+
+
+def test_a_partly_revised_year_is_revised():
+    df = pd.DataFrame({"year": [2024, 2024, 2025], "source_file": ["old", "new", "new"]})
+    assert revised_years(df, {"old": [2008, 2024], "new": [2024, 2025]}) == {2024}
