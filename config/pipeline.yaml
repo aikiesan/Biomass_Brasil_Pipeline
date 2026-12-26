@@ -45,48 +45,42 @@ inputs:
 # was still the newest (i.e. preliminary, possibly revised since).
 # -----------------------------------------------------------------------------
 sidra:
+  # PAM: every year read again from the SIDRA API on 2026-12-26 (`bbp sidra-export`), because IBGE corrects years
+  # it has already revised (e.g. soybean 2021 in Tangará da Serra-MT). The earlier web exports are no longer read.
   5457:
     survey: PAM
     description: "Crops (temporary + permanent): area planted or destined for harvest, harvested, production"
     files:
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_CONAB/tabela5457.csv"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_CONAB/tabela5457 (1).csv"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_2025/tabela5457_PAM_2025.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26/tabela5457_2024_2025_api.csv"
-    # the 2008–2024 exports hold only these seven products; the 2025 export holds all 86
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela5457_2008_2014_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela5457_2015_2021_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela5457_2022_2025_api.csv"
+    # the paper's crops and wheat; IBGE's table holds 86 products
     products: ["Arroz (em casca)", "Café (em grão) Total", "Cana-de-açúcar", "Laranja", "Milho (em grão)",
                "Soja (em grão)", "Trigo (em grão)"]
   839:
     survey: PAM
     description: "Corn by season (1st / 2nd)"
     files:
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_CONAB/PAM_tabela839_milho_por_safra.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_2025/tabela839_PAM_2025.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26/tabela839_2024_2025_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela839_2008_2014_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela839_2015_2021_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela839_2022_2025_api.csv"
   1612:
     survey: PAM
     description: "Temporary crops"
     files:
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1612_2012_A_2008.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1612_2016_A_2013.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1612_2020_A_2017.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1612_2024_A_2021.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_2025/tabela1612_PAM_2025.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26/tabela1612_2024_2025_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela1612_2008_2014_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela1612_2015_2021_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela1612_2022_2025_api.csv"
     products: ["Cana-de-açúcar", "Soja (em grão)", "Milho (em grão)", "Arroz (em casca)",
                "Algodão herbáceo (em caroço)"]
-    api_variables: [109, 216, 214]     # `bbp sidra-export`: the variables of the web exports above
+    api_variables: [109, 216, 214]     # `bbp sidra-export`: planted, harvested, production
   1613:
     survey: PAM
     description: "Permanent crops"
     files:
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1613_2008_A_2011.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1613_2012_A_2015.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1613_2016_A_2020.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1613_2020_A_2023.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/PAM_1612_1613_raw/TABELA_1613_2024.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_2025/tabela1613_PAM_2025.xlsx"
-      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26/tabela1613_2024_2025_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela1613_2008_2014_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela1613_2015_2021_api.csv"
+      - "00_Primary_Data_Sources_PILAR2b/04_IBGE_Tabelas/SIDRA_API_2026-12-26_PAM_2008_2025/tabela1613_2022_2025_api.csv"
     # Arábica and Canephora are parts of Total: kept for a containment check, never summed
     products: ["Café (em grão) Total", "Café (em grão) Arábica", "Café (em grão) Canephora", "Laranja"]
     api_variables: [2313, 216, 214]

@@ -6,6 +6,7 @@ One line per decision, newest first. Open items are at the end.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-26 | All PAM years (2008–2025) are read from one API export of 2026-12-26; the earlier web exports are no longer read | IBGE corrects years it has already revised: soybean 2021 in Tangará da Serra-MT went from 205,111 to 110,000 ha after our export. No other area or production differs |
 | 2026-12-26 | The national N1 ratio compares only cells with a value in both sources; an AMC with one parent missing in PAM leaves the sums whole | The observed side also held cells where PAM has no value, with a regional yield. The ratio moves by at most 0.006 (2010) and by 0.0003 on average over 2020–2024; no AMC of the 2008–2024 data has a missing parent |
 | 2026-12-26 | Figures say "maize", as the paper does (table keys stay `corn_*`), and each is also written to `data/paper/figures_review` without the cartography credit, project name or release | One word for the crop across text and figures; the journal reviews double-anonymous |
 | 2026-12-26 | H2 is fitted again on the revised PAM 2024, with the border share of all mapped crops for each crop, and without it for second-season corn | The crop-level share of October 2026 was not kept and needs the 30 m rasters. On the same data the region's share of the variance moves by at most 0.015, and the text's numbers do not change |
