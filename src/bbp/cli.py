@@ -53,6 +53,13 @@ def _setup_logging(data_dir: Path, verbose: bool) -> Path:
     return logfile
 
 
+def _close_log_file() -> None:
+    root = logging.getLogger("bbp")
+    for h in [h for h in root.handlers if isinstance(h, logging.FileHandler)]:
+        root.removeHandler(h)
+        h.close()
+
+
 def _run_stage(name: str, func, cfg, keep_going: bool, **kw) -> bool:
     ck = CheckLog(name)
     log.info("=== stage: %s ===", name)
@@ -231,9 +238,9 @@ def main(argv: list[str] | None = None) -> int:
             log.info("Fixture written to %s (%s bytes, %d views)", info["out"], f"{info['bytes']:,}", len(info["views"]))
             return 0
         if args.command == "second-crop":
-            _run_stage("second_crop", pipeline.stage_second_crop, cfg, keep_going=True,
-                       years=args.years, grid_only=args.grid_only)
-            return 0
+            ok = _run_stage("second_crop", pipeline.stage_second_crop, cfg, keep_going=True,
+                            years=args.years, grid_only=args.grid_only)
+            return 0 if ok else 1
         if args.command in ("paper", "figures"):
             from bbp import figures, paper
 
@@ -293,14 +300,17 @@ def main(argv: list[str] | None = None) -> int:
         stages = args.stages or STAGES
         if args.from_stage:
             stages = STAGES[STAGES.index(args.from_stage):]
+        ok = True
         for st in STAGES:
             if st in stages:
                 kw = {"force": args.force} if st in ("ingest", "sanitation") else {}
-                _run_stage(st, pipeline.STAGE_FUNCS[st], cfg, args.keep_going, **kw)
+                ok = _run_stage(st, pipeline.STAGE_FUNCS[st], cfg, args.keep_going, **kw) and ok
+        return 0 if ok else 1
     except CheckFailed as exc:
         log.error("%s", exc)
         return 1
-    return 0
+    finally:
+        _close_log_file()
 
 
 if __name__ == "__main__":
