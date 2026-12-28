@@ -2018,7 +2018,7 @@ def _explore(name: str, **kw):
 
 H2_REQUIRED = ["border_share_1km"]     # coverage rasters 2020–2024
 HEAT_PREDICTOR = {"log_mun_area_ha": "Municipal\narea", "crop_share": "Crop\nshare",
-                  "maize2_area_share": "Second-season\nmaize share",
+                  "maize2_area_share": "2nd-season\nmaize share",
                   "irrigated_share": "Irrigated\nshare", "border_share_1km": "Near a\nborder",
                   "log_landsat_valid_obs": "Clear\nLandsat obs."}
 
