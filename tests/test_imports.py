@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import pytest
 
-from bbp.checks import CheckLog
+from bbp.checks import CheckFailed, CheckLog
 from bbp.config import load_config
 from bbp.imports import import_tables, imported
 from bbp.paper import h2_pam_mismatch
@@ -65,8 +65,9 @@ def test_publish_refuses_named_slaughterhouses(cfg):
     pd.DataFrame({"plant_id": ["a"], "family": ["slaughterhouse"], "name": ["Frigorífico Teste"]}).to_parquet(
         cfg.out("processed", "plants.parquet"))
     ck = CheckLog("publish")
-    rel = publish(cfg, ck)
-    assert not (rel / "plants.csv.gz").exists()
+    with pytest.raises(CheckFailed, match="release_sif_names_blank"):
+        publish(cfg, ck)
+    assert not list((cfg.data_dir / "release").rglob("plants.csv.gz"))
     assert "release_sif_names_blank" in [c.name for c in ck.failures]
 
 

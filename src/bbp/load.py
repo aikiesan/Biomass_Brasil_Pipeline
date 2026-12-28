@@ -149,9 +149,15 @@ VALUE_COLS = {
 }
 
 
-def _drop_empty(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+# crop_area: a cell IBGE marks "..." holds no value but says why, so compact mode keeps its row
+CROP_AREA_FLAGS = ["dec_flag", "harv_flag", "prod_flag"]
+
+
+def _drop_empty(df: pd.DataFrame, cols: list[str], flag_cols: list[str] | None = None) -> pd.DataFrame:
+    """Drop rows whose `cols` are all 0 or missing, except those a flag column marks `not_available`."""
     vals = df[[c for c in cols if c in df.columns]]
-    return df[(vals.fillna(0) != 0).any(axis=1)]
+    flags = df[[c for c in flag_cols or [] if c in df.columns]]
+    return df[(vals.fillna(0) != 0).any(axis=1) | (flags == "not_available").any(axis=1)]
 
 
 def _reach_year(cfg: Config) -> int:
@@ -279,7 +285,7 @@ def prepare_reach_scale(df: pd.DataFrame) -> pd.DataFrame:
 def collect(cfg: Config, full_n1: bool = False, compact: bool = True) -> dict[str, pd.DataFrame]:
     """Processed tables to load. Compact mode (default) drops rows where every value
     is zero or missing (crops a municipality does not grow) and the AMC copy of the
-    unit ratios; --full loads everything."""
+    unit ratios, but keeps the crop_area rows IBGE marks not available; --full loads everything."""
     frames: dict[str, pd.DataFrame] = {}
     sidra = collect_sidra(cfg)
     if sidra is not None:
@@ -310,7 +316,7 @@ def collect(cfg: Config, full_n1: bool = False, compact: bool = True) -> dict[st
         elif name == "reach_scale":
             df = prepare_reach_scale(df)
         if compact and name in VALUE_COLS:
-            df = _drop_empty(df, VALUE_COLS[name])
+            df = _drop_empty(df, VALUE_COLS[name], CROP_AREA_FLAGS if name == "crop_area" else None)
         for c in df.columns:
             if isinstance(df[c].dtype, pd.CategoricalDtype):
                 df[c] = df[c].astype(str)
@@ -506,6 +512,26 @@ def load(cfg: Config, url: str, *, label: str = "", keep: int = 0, full_n1: bool
                     log.info("  pruned %d old release(s)", cur.rowcount)
     log.info("Release %d is now current in %s", release_id, describe(url))
     return release_id
+
+
+def activate(url: str, release_id: int, schema: str = "bbp") -> None:
+    """Make `release_id` the current release, in one transaction: the v_* views follow `is_current`.
+
+    Only the data tables are versioned. `municipality_geom` keeps the outlines of the last load with geometry.
+    """
+    import psycopg
+
+    with psycopg.connect(url) as conn, conn.cursor() as cur:
+        cur.execute("SELECT to_regclass(%s)", (f"{schema}.release",))
+        ids: list[int] = []
+        if cur.fetchone()[0] is not None:
+            cur.execute(f"SELECT release_id FROM {schema}.release ORDER BY release_id FOR UPDATE")
+            ids = [r[0] for r in cur.fetchall()]
+        if release_id not in ids:
+            raise ValueError(f"no release {release_id} in {describe(url)} (schema {schema}); there: {ids}. "
+                             "Nothing was changed. `bbp load --keep N` deletes older releases.")
+        cur.execute(f"UPDATE {schema}.release SET is_current = (release_id = %s)", (release_id,))
+    log.info("Release %d is now current in %s", release_id, describe(url))
 
 
 def status(url: str, schema: str = "bbp") -> pd.DataFrame:

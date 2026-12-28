@@ -1,4 +1,8 @@
-"""Build a versioned release folder: CSV tables, a GeoPackage, a manifest with checksums and a STAC catalogue."""
+"""Build a versioned release folder: CSV tables, a GeoPackage, a manifest with checksums and a STAC catalogue.
+
+The release is built in a work folder and moved into place only when it is complete and no error check failed, in
+an earlier stage or here. A run that stops leaves the current release as it was, and can be repeated the same day.
+"""
 
 from __future__ import annotations
 
@@ -11,12 +15,14 @@ import platform
 import shutil
 import subprocess
 import tempfile
+import time
+from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
 
 import bbp
-from bbp.checks import CheckLog
+from bbp.checks import CheckFailed, CheckLog, check_totals, read_check_logs, summarise
 from bbp.config import Config
 from bbp.imports import imported
 from bbp.monitor import is_sif_mask
@@ -103,15 +109,63 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
     stamp = dt.date.today().isoformat()
     release_root = cfg.data_dir / "release"
     release_root.mkdir(parents=True, exist_ok=True)
-    rel = release_root / f"bbp_v{bbp.__version__}_{stamp}"
-    try:
-        rel.mkdir(exist_ok=False)
-    except FileExistsError as exc:
+    final = release_root / f"bbp_v{bbp.__version__}_{stamp}"
+    if final.exists() and _is_current(final, current_manifest_path(cfg.data_dir)):
         raise FileExistsError(
-            f"Release folder already exists and will not be overwritten: {rel}. "
+            f"Release folder already exists and will not be overwritten: {final}. "
             "Bump the version, run on a new date, or move the existing folder first."
-        ) from exc
+        )
+    logs = read_check_logs(cfg.data_dir / "logs")
+    logs.pop("publish", None)                              # an older run's: this run's checks are in `ck`
+    failed = [f"{stage}: {name}" for stage, checks in logs.items() for name in summarise(checks)["failed"]]
+    if failed:
+        raise CheckFailed(f"Nothing was published: {len(failed)} failed check(s) in the logs of the release "
+                          f"({', '.join(failed)}). Fix them and run those stages again.")
 
+    work = Path(tempfile.mkdtemp(prefix=".publish_", dir=release_root))
+    try:
+        rel = work / final.name                            # the STAC ids come from the folder name
+        rel.mkdir()
+        _build(cfg, ck, rel, logs)
+        _promote(rel, final, current_manifest_path(cfg.data_dir))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    log.info("Release written to %s", final)
+    return final
+
+
+def _is_current(folder: Path, current: Path) -> bool:
+    """True when data/release/manifest.json is the copy of this folder's manifest."""
+    own = folder / "manifest.json"
+    return own.exists() and current.exists() and own.read_bytes() == current.read_bytes()
+
+
+def _rename(src: Path, dst: Path, attempts: int = 5) -> None:
+    for i in range(attempts):
+        try:
+            src.rename(dst)
+            return
+        except PermissionError:                            # Windows: a virus scanner may still hold a new file
+            if i == attempts - 1:
+                raise
+            time.sleep(1)
+
+
+def _promote(rel: Path, final: Path, current: Path) -> None:
+    """Move the finished folder into place, then name it as the current release."""
+    partial = current.with_suffix(".json.tmp")
+    shutil.copyfile(rel / "manifest.json", partial)
+    if final.exists():                                     # a run killed before it was named current: keep it aside
+        aside = final.with_name(f"set_aside_{final.name}_{dt.datetime.now():%H%M%S}")
+        _rename(final, aside)
+        log.warning("%s was never made the current release; moved to %s", final.name, aside.name)
+    _rename(rel, final)
+    # last, so data/release/manifest.json only ever names a release that was written completely
+    partial.replace(current)
+
+
+def _build(cfg: Config, ck: CheckLog, rel: Path, logs: dict[str, list[dict]]) -> None:
+    """Write every file of the release into `rel`; raises CheckFailed if one of its own checks fails."""
     files = {}
     for name in TABLES:
         src = cfg.data_dir / "processed" / f"{name}.parquet"
@@ -134,16 +188,7 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
     if gpkg is not None:
         files[gpkg.name] = {"sha256": sha256(gpkg)}
 
-    checks = {}
-    for p in sorted((cfg.data_dir / "logs").glob("checks_*.json")):
-        data = json.loads(p.read_text(encoding="utf-8"))
-        checks[data["stage"]] = {
-            "passed": sum(c["passed"] for c in data["checks"]),
-            "failed": [c["name"] for c in data["checks"] if not c["passed"] and c["severity"] == "error"],
-            "warnings": [c["name"] for c in data["checks"] if not c["passed"] and c["severity"] == "warn"],
-        }
-        if (origin := imported(cfg, p.name)) is not None:
-            checks[data["stage"]]["imported"] = origin
+    ck.raise_if_failed()
 
     log.info("Hashing input files (MapBiomas rasters take a moment)...")
     manifest = {
@@ -157,7 +202,7 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
         "inputs": {_input_rel_key(p, cfg): {"bytes": p.stat().st_size, "sha256": sha256(p)}
                    for p in _inputs(cfg)},
         "outputs": files,
-        "checks": checks,
+        **_manifest_checks(cfg, ck, logs),
         "credits": {
             "MapBiomas": "Projeto MapBiomas — Collection 11 of the annual land use and land cover maps of Brazil and the "
                          "second-crop (beta) layer, accessed via mapbiomas.org.",
@@ -168,20 +213,36 @@ def publish(cfg: Config, ck: CheckLog) -> Path:
                                       "Informações em Saneamento Básico, waste and sewage modules, 2023–2024.",
         },
     }
+    from bbp.stac import write_catalog
+
+    # The catalogue holds the manifest's SHA-256 and the manifest holds the catalogue's checks. So the catalogue is
+    # written twice: the first one is checked, its checks go into the manifest, and the second one describes that
+    # final manifest. The second must pass the same checks, but they are not counted again.
+    _write_manifest(rel, manifest)
+    write_catalog(cfg, rel, manifest, ck)
+    ck.raise_if_failed()
+    manifest.update(_manifest_checks(cfg, ck, logs))
+    _write_manifest(rel, manifest)
+    again = CheckLog("publish (final catalogue)")
+    write_catalog(cfg, rel, manifest, again)
+    again.raise_if_failed()
+
+
+def _write_manifest(rel: Path, manifest: dict) -> None:
     with open(rel / "manifest.json", "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2, ensure_ascii=False, default=str)
 
-    from bbp.stac import write_catalog
 
-    write_catalog(cfg, rel, manifest, ck)
-
-    # last, so data/release/manifest.json only ever names a release that was written completely
-    current = current_manifest_path(cfg.data_dir)
-    partial = current.with_suffix(".json.tmp")
-    shutil.copyfile(rel / "manifest.json", partial)
-    partial.replace(current)
-    log.info("Release written to %s", rel)
-    return rel
+def _manifest_checks(cfg: Config, ck: CheckLog, logs: dict[str, list[dict]]) -> dict[str, dict]:
+    """`checks` (per stage) and `check_totals`, with the checks of this publish run so far."""
+    by_stage = {**logs, "publish": [asdict(c) for c in ck.checks]}
+    checks = {}
+    for stage in sorted(by_stage):
+        s = summarise(by_stage[stage])
+        checks[stage] = {k: s[k] for k in ("passed", "failed", "warnings")}
+        if stage != "publish" and (origin := imported(cfg, f"checks_{stage}.json")) is not None:
+            checks[stage]["imported"] = origin
+    return {"checks": checks, "check_totals": check_totals(by_stage)}
 
 
 def _municipal_layer(cfg: Config, rel: Path) -> Path | None:

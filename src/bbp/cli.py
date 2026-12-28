@@ -21,6 +21,7 @@
                                       re-export SIDRA tables from the IBGE API, in the web-export layout
     bbp load [--yes] [--dry-run]      load data/processed into PostgreSQL/PostGIS (schema bbp) as a new release
     bbp db-status                     list the releases in the database
+    bbp activate <release_id> [--yes] make an earlier release the current one again (the v_* views follow)
     bbp dump-fixture --out <file.sql> build two synthetic releases and dump deterministic plain SQL for tests
 """
 
@@ -51,6 +52,13 @@ def _setup_logging(data_dir: Path, verbose: bool) -> Path:
         h.setFormatter(fmt)
         root.addHandler(h)
     return logfile
+
+
+def _close_log_file() -> None:
+    root = logging.getLogger("bbp")
+    for h in [h for h in root.handlers if isinstance(h, logging.FileHandler)]:
+        root.removeHandler(h)
+        h.close()
 
 
 def _run_stage(name: str, func, cfg, keep_going: bool, **kw) -> bool:
@@ -143,6 +151,11 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("db-status", help="list releases in the database")
     st.add_argument("--target", choices=["local", "prod", "pilar2b"], default="local")
     st.add_argument("--url")
+    ac = sub.add_parser("activate", help="make an earlier release in the database the current one")
+    ac.add_argument("release_id", type=int, help="see `bbp db-status`")
+    ac.add_argument("--target", choices=["local", "prod", "pilar2b"], default="local")
+    ac.add_argument("--url", help="libpq URL; overrides --target")
+    ac.add_argument("--yes", action="store_true", help="required for any database that is not local")
     fx = sub.add_parser("dump-fixture", help="build two synthetic releases and dump deterministic plain SQL")
     fx.add_argument("--out", type=Path, required=True, help="output .sql path (only this path is written)")
     fx.add_argument("--target", choices=["local", "prod", "pilar2b"], default="local")
@@ -219,6 +232,20 @@ def main(argv: list[str] | None = None) -> int:
             load(cfg, url, label=args.label, keep=args.keep, full_n1=args.full_n1, compact=not args.full,
                  with_geometry=args.with_geometry, simplify=args.simplify, dry_run=args.dry_run)
             return 0
+        if args.command == "activate":
+            from bbp.load import activate, describe, is_local, resolve_url
+
+            url = resolve_url(cfg, args.url, args.target)
+            if not args.yes and (args.target == "prod" or not is_local(url)):
+                log.error("Refusing to change the current release of %s without --yes (not a local database).",
+                          describe(url))
+                return 2
+            try:
+                activate(url, args.release_id, cfg.section("database").get("schema", "bbp"))
+            except ValueError as exc:
+                log.error("%s", exc)
+                return 1
+            return 0
         if args.command == "dump-fixture":
             from bbp.fixture import dump_fixture
             from bbp.load import describe, is_local, resolve_url
@@ -231,9 +258,9 @@ def main(argv: list[str] | None = None) -> int:
             log.info("Fixture written to %s (%s bytes, %d views)", info["out"], f"{info['bytes']:,}", len(info["views"]))
             return 0
         if args.command == "second-crop":
-            _run_stage("second_crop", pipeline.stage_second_crop, cfg, keep_going=True,
-                       years=args.years, grid_only=args.grid_only)
-            return 0
+            ok = _run_stage("second_crop", pipeline.stage_second_crop, cfg, keep_going=True,
+                            years=args.years, grid_only=args.grid_only)
+            return 0 if ok else 1
         if args.command in ("paper", "figures"):
             from bbp import figures, paper
 
@@ -293,14 +320,17 @@ def main(argv: list[str] | None = None) -> int:
         stages = args.stages or STAGES
         if args.from_stage:
             stages = STAGES[STAGES.index(args.from_stage):]
+        ok = True
         for st in STAGES:
             if st in stages:
                 kw = {"force": args.force} if st in ("ingest", "sanitation") else {}
-                _run_stage(st, pipeline.STAGE_FUNCS[st], cfg, args.keep_going, **kw)
+                ok = _run_stage(st, pipeline.STAGE_FUNCS[st], cfg, args.keep_going, **kw) and ok
+        return 0 if ok else 1
     except CheckFailed as exc:
         log.error("%s", exc)
         return 1
-    return 0
+    finally:
+        _close_log_file()
 
 
 if __name__ == "__main__":

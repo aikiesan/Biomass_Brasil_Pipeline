@@ -52,8 +52,11 @@ Without Docker the same commands work from the venv (`bbp load` then reads
 
 * One load is one transaction: readers see the old release until the new one is complete.
 * Releases are never overwritten. `--keep N` deletes all but the newest N (cascade).
+* `bbp activate <release_id>` makes an earlier release the current one again (section 3b).
 * Default is compact: rows where a municipality has neither observed nor declared
-  area/production for a crop are skipped, `biomass_by_unit` drops rows whose
+  area/production for a crop are skipped, except the `crop_area` rows IBGE marks
+  `not_available` (`...`), which load with their flag and NULL declared values
+  (a mapped area of 0 stays 0), `biomass_by_unit` drops rows whose
   `value_ref` is 0 or NULL (a missing row means "zero or not reported"), and the
   AMC copy of the unit ratios is omitted (≈ 225 MB per release instead of
   ≈ 600 MB). `--full` loads everything.
@@ -63,6 +66,10 @@ Without Docker the same commands work from the venv (`bbp load` then reads
   `bbp.v_unit_ratios`, which keeps matched `(a_obs_ha, a_dec_ha)` pairs only and
   excludes declared-only crops (`corn_1st`) and municipal `mesh_mismatch` rows.
   `unit_ratios` is left untouched.
+* `bbp.checks` has one row per invariant check, by stage. The stages that only draw or format
+  (`paper`, `figures`, `explore`, `landcover`) are never counted or loaded. `sanitation` feeds the platform and not the paper: it is
+  loaded under its own stage name and counted apart. The manifest gives the totals in `check_totals`
+  (`paper`, `sanitation`, `all`); `numbers.json` and the workflow figure use the same count.
 * Columns are added automatically when a new version adds them; none are dropped.
 
 ## 2b. Feeding the local PILAR-2b stack
@@ -125,6 +132,23 @@ Run this load from the host: the Docker image has no git, so it cannot check the
 is refused. `--dry-run` reports the same problems without loading.
 
 Back up with `pg_dump -n bbp` (or the whole database) from a cron job on the VM.
+
+## 3b. Going back to an earlier release
+
+```bash
+bbp db-status --target prod                 # the releases in the database and which one is current
+bbp activate 6 --target prod --yes          # make release 6 current; --yes for any database that is not local
+```
+
+* It is one transaction that only changes `is_current`. The `bbp.v_*` views follow it, so PILAR-2b shows
+  the restored release without a new deploy. No row is written or deleted, and the newer release can be
+  activated again in the same way.
+* An unknown `release_id` is refused and nothing changes.
+* **Only a release still in the database can be restored.** `bbp load --keep N` deletes all but the newest N,
+  so keep at least 2 (`--keep 1` leaves nothing to go back to). `--keep` counts by age, not by which one is
+  current. After going back, a new load becomes the current release again.
+* **The outlines are not versioned.** `activate` restores the data tables; `bbp.municipality_geom` keeps the
+  outlines of the last load made with `--with-geometry`.
 
 ## 4. Reading from PILAR-2b
 

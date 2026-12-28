@@ -32,7 +32,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from bbp.checks import CheckLog
+from bbp.checks import CheckLog, read_check_logs
 from bbp.inventory import yields_with_fallback
 
 SCALES = ("municipality", "rgint", "uf", "nation")
@@ -751,21 +751,17 @@ def stage_group(stage: str) -> str:
 
 
 def collect_check_logs(logs_dir: Path) -> pd.DataFrame | None:
-    """Read `checks_*.json` files in `logs_dir` into a flat table for `bbp.checks`.
+    """Read `checks_*.json` files in `logs_dir` into a flat table for `bbp.checks` (bbp.checks.read_check_logs).
 
     Raises ValueError if any log contains a stage not listed in `STAGE_GROUP`.
     """
-    if not logs_dir.exists():
-        return None
-    paths = sorted(logs_dir.glob("checks_*.json"))
-    if not paths:
+    logs = read_check_logs(logs_dir)
+    if not logs:
         return None
     rows: list[dict[str, Any]] = []
-    for p in paths:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        st = str(data["stage"])
+    for st, checks in logs.items():
         grp = stage_group(st)
-        for c in data.get("checks") or []:
+        for c in checks:
             val = c.get("value")
             rows.append({
                 "stage": st,

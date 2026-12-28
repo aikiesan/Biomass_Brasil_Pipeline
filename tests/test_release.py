@@ -13,7 +13,7 @@ import pytest
 
 import bbp.load
 from bbp import cli
-from bbp.checks import CheckLog
+from bbp.checks import CheckFailed, CheckLog
 from bbp.config import load_config
 from bbp.figstyle import release_tag
 from bbp.load import _latest_manifest
@@ -198,3 +198,123 @@ def test_capture_refuses_before_opening_a_browser(capture, tmp_path, monkeypatch
         capture.main()
     assert why in capsys.readouterr().err
     assert not (tmp_path / "paper").exists()
+
+
+# ---- what publish refuses, records and leaves behind ----------------------------------------------------------
+
+@pytest.fixture
+def pub(tmp_path, monkeypatch):
+    """A configuration with one processed table, ready to publish into tmp_path/data."""
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("BBP_RAW_ROOT", str(tmp_path / "raw"))
+    monkeypatch.setenv("BBP_GIT_COMMIT", SHA)
+    cfg = load_config()
+    pd.DataFrame({"year": [2020], "spearman_rho": [0.9]}).to_parquet(cfg.out("processed", "rank_shift.parquet"))
+    return cfg
+
+
+def _stage_log(cfg, stage, *checks):
+    ck = CheckLog(stage)
+    for name, passed, severity in checks:
+        ck.add(name, passed, severity=severity)
+    ck.write(cfg.data_dir / "logs" / f"checks_{stage}.json")
+
+
+def _release_dirs(cfg):
+    return sorted(p.name for p in (cfg.data_dir / "release").iterdir() if p.is_dir())
+
+
+def test_publish_refuses_a_failed_upstream_check(pub):
+    _manifest(pub.data_dir, "f" * 40)                                      # the release before this one
+    _stage_log(pub, "area", ("area_adds_up", False, "error"), ("area_note", False, "warn"))
+    with pytest.raises(CheckFailed, match="area_adds_up"):
+        publish(pub, CheckLog("publish"))
+    assert _latest_manifest(pub)["git_commit"] == "f" * 40
+    assert _release_dirs(pub) == []
+
+    _stage_log(pub, "area", ("area_adds_up", True, "error"), ("area_note", False, "warn"))
+    publish(pub, CheckLog("publish"))                                      # fixed: same day, and warnings pass
+    assert _latest_manifest(pub)["git_commit"] == SHA
+
+
+def test_publish_refuses_its_own_failed_check(pub):
+    _manifest(pub.data_dir, "f" * 40)
+    plants = pub.out("processed", "plants.parquet")
+    row = {"plant_id": ["slau0001"], "family": ["slaughterhouse"], "source": ["mapa_sif"]}
+    pd.DataFrame({**row, "name": ["A person"]}).to_parquet(plants)
+    ck = CheckLog("publish")
+    with pytest.raises(CheckFailed, match="release_sif_names_blank"):
+        publish(pub, ck)
+    assert [c.name for c in ck.failures] == ["release_sif_names_blank"]
+    assert _latest_manifest(pub)["git_commit"] == "f" * 40
+    assert _release_dirs(pub) == []
+
+    pd.DataFrame({**row, "name": [None]}).to_parquet(plants)
+    publish(pub, CheckLog("publish"))
+    assert _latest_manifest(pub)["git_commit"] == SHA
+
+
+def test_drawing_logs_do_not_block_publish(pub):
+    _stage_log(pub, "figures", ("a_figure", False, "error"))
+    rel = publish(pub, CheckLog("publish"))
+    assert "figures" not in json.loads((rel / "manifest.json").read_text(encoding="utf-8"))["checks"]
+
+
+def test_manifest_holds_this_runs_publish_checks(pub):
+    _stage_log(pub, "publish", ("from_an_older_run", False, "error"))      # stale: must neither block nor appear
+    ck = CheckLog("publish")
+    rel = publish(pub, ck)
+    entry = json.loads((rel / "manifest.json").read_text(encoding="utf-8"))["checks"]["publish"]
+    assert entry["failed"] == []
+    assert entry["passed"] == sum(c.passed for c in ck.checks)
+    assert entry["warnings"] == [c.name for c in ck.checks if not c.passed]
+    names = [c.name for c in ck.checks]
+    assert len(names) == len(set(names)) and "stac_assets_resolve" in names
+
+
+def test_stac_records_the_final_manifest(pub):
+    import pystac
+
+    from bbp.publish import sha256
+    from bbp.stac import multihash_sha256
+
+    rel = publish(pub, CheckLog("publish"))
+    col = next(pystac.Catalog.from_file(str(rel / "catalog.json")).get_children())
+    asset = col.assets["manifest"]
+    assert asset.extra_fields["file:checksum"] == multihash_sha256(sha256(rel / "manifest.json"))
+    assert asset.extra_fields["file:size"] == (rel / "manifest.json").stat().st_size
+    assert Path(asset.get_absolute_href()).resolve() == (rel / "manifest.json").resolve()
+    assert sha256(rel / "manifest.json") == sha256(pub.data_dir / "release" / "manifest.json")
+
+
+@pytest.mark.parametrize("where", ["bbp.publish._municipal_layer", "bbp.stac.write_catalog", "bbp.publish._promote"])
+def test_a_crash_does_not_block_a_same_day_rerun(pub, monkeypatch, where):
+    _manifest(pub.data_dir, "f" * 40)
+
+    def crash(*a, **k):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(where, crash)
+        with pytest.raises(OSError, match="disk full"):
+            publish(pub, CheckLog("publish"))
+    assert _latest_manifest(pub)["git_commit"] == "f" * 40
+    assert _release_dirs(pub) == []
+
+    rel = publish(pub, CheckLog("publish"))
+    assert _release_dirs(pub) == [rel.name]
+    assert _latest_manifest(pub)["git_commit"] == SHA
+
+
+def test_a_killed_run_does_not_block_a_same_day_rerun(pub, monkeypatch):
+    """Killed between the folder and the current manifest: nothing could clean up. The folder is set aside, kept."""
+    rel = publish(pub, CheckLog("publish"))
+    (rel / "note.txt").write_text("kept", encoding="utf-8")
+    _manifest(pub.data_dir, "f" * 40)                                      # as if it was never promoted
+    monkeypatch.setenv("BBP_GIT_COMMIT", "1" * 40)
+    again = publish(pub, CheckLog("publish"))
+    assert again == rel and not (again / "note.txt").exists()
+    assert _latest_manifest(pub)["git_commit"] == "1" * 40
+    aside = [d for d in _release_dirs(pub) if d != rel.name]
+    assert len(aside) == 1 and not aside[0].startswith("bbp_v")            # never taken for a release
+    assert (pub.data_dir / "release" / aside[0] / "note.txt").read_text(encoding="utf-8") == "kept"
