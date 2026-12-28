@@ -53,7 +53,9 @@ Without Docker the same commands work from the venv (`bbp load` then reads
 * One load is one transaction: readers see the old release until the new one is complete.
 * Releases are never overwritten. `--keep N` deletes all but the newest N (cascade).
 * Default is compact: rows where a municipality has neither observed nor declared
-  area/production for a crop are skipped, `biomass_by_unit` drops rows whose
+  area/production for a crop are skipped, except the `crop_area` rows IBGE marks
+  `not_available` (`...`), which load with their flag and NULL declared values
+  (a mapped area of 0 stays 0), `biomass_by_unit` drops rows whose
   `value_ref` is 0 or NULL (a missing row means "zero or not reported"), and the
   AMC copy of the unit ratios is omitted (≈ 225 MB per release instead of
   ≈ 600 MB). `--full` loads everything.
