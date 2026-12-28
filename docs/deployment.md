@@ -63,6 +63,10 @@ Without Docker the same commands work from the venv (`bbp load` then reads
   `bbp.v_unit_ratios`, which keeps matched `(a_obs_ha, a_dec_ha)` pairs only and
   excludes declared-only crops (`corn_1st`) and municipal `mesh_mismatch` rows.
   `unit_ratios` is left untouched.
+* `bbp.checks` has one row per invariant check, by stage. The stages that only draw or format
+  (`paper`, `figures`, `explore`, `landcover`) are never counted or loaded. `sanitation` feeds the platform and not the paper: it is
+  loaded under its own stage name and counted apart. The manifest gives the totals in `check_totals`
+  (`paper`, `sanitation`, `all`); `numbers.json` and the workflow figure use the same count.
 * Columns are added automatically when a new version adds them; none are dropped.
 
 ## 2b. Feeding the local PILAR-2b stack

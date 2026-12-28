@@ -34,7 +34,7 @@ from bbp import STAGES
 from bbp import figstyle as fs
 from bbp.analyse import NUMERIC
 from bbp.cartography import MAP_CRS, base_layers, boundaries, detail_box, extent, state_labels
-from bbp.checks import CheckLog
+from bbp.checks import CheckLog, check_totals, paper_stages, read_check_logs, summarise
 from bbp.config import Config
 from bbp.figstyle import Canvas, map_frame
 from bbp.harmonise import in_mismatch
@@ -850,13 +850,18 @@ PASSES = [("second_crop", "ingest", "up"), ("reach", "plants", "down"), ("scale"
 
 def check_counts(cfg: Config) -> dict[str, dict]:
     out = {}
-    for p in sorted((cfg.data_dir / "logs").glob("checks_*.json")):
-        data = json.loads(p.read_text(encoding="utf-8"))
-        cs = data["checks"]
-        out[data["stage"]] = {"total": len(cs), "checks": cs,
-                              "failed": sum(not c["passed"] and c["severity"] == "error" for c in cs),
-                              "warnings": sum(not c["passed"] and c["severity"] == "warn" for c in cs)}
+    for stage, cs in read_check_logs(cfg.data_dir / "logs").items():
+        s = summarise(cs)
+        out[stage] = {"total": s["total"], "checks": cs, "failed": len(s["failed"]), "warnings": len(s["warnings"])}
     return out
+
+
+def workflow_check_totals(counts: dict[str, dict]) -> dict:
+    """The totals the workflow figure prints: every stage counted for the paper, drawn as a station or not."""
+    stages = paper_stages(counts)
+    return {"total": check_totals({s: c["checks"] for s, c in counts.items()})["paper"],
+            "failed": sum(counts[s]["failed"] for s in stages), "warnings": sum(counts[s]["warnings"] for s in stages),
+            "per_stage": {s: counts[s]["total"] for s in stages}}
 
 
 def checks_caught_at(cfg: Config, counts: dict, logged_only: bool = False) -> list[tuple[str, str | None]]:
@@ -1060,9 +1065,8 @@ def fig02_workflow(cfg: Config, ck: CheckLog, data: _Data, host=None):
     mark(kx + MR, ky, 1)
     ax.text(kx + 2 * MR + 1.0, ky, "what the checks caught (below)", fontsize=fs.FS_CRED, va="center")
 
-    rel = {k: v for k, v in counts.items() if k in stages or k in passes}
-    total, failed = sum(v["total"] for v in rel.values()), sum(v["failed"] for v in rel.values())
-    warns = sum(v["warnings"] for v in rel.values())
+    totals = workflow_check_totals(counts)
+    total, failed, warns = totals["total"], totals["failed"], totals["warnings"]
     fy = 21.0
     ax.plot([1, W - 1], [fy + 1.6, fy + 1.6], color=fs.INK, lw=0.4)
     ax.text(1.0, fy, "What the checks caught", fontsize=fs.FS_ITEM, fontweight="bold", va="top")
@@ -1079,7 +1083,7 @@ def fig02_workflow(cfg: Config, ck: CheckLog, data: _Data, host=None):
             ax.text(x + 2 * MR + 0.9, y, "\n".join(lines), fontsize=fs.FS_CRED, va="top", linespacing=1.15)
             y -= len(lines) * line_h + 0.9
     data.facts["fig3"] = {"checks_total": total, "checks_failed": failed, "checks_warnings": warns,
-                          "per_stage": {k: v["total"] for k, v in rel.items()},
+                          "per_stage": totals["per_stage"],
                           "caught": [t for t, _ in items]}
     missing = [s for s in [*stages, *passes] if s not in counts]
     ck.add("fig3_stage_check_counts", not missing, f"no checks file for: {missing}", severity="warn")

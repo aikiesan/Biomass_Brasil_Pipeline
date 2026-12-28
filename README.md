@@ -110,6 +110,8 @@ Every stage records **invariant checks** in `data/logs/checks_<stage>.json`, for
 * where both sources give the same area, both N1 variants are identical.
 
 A failed `error` check stops the run; `warn` checks are reported and shipped in the release manifest.
+`publish` refuses a release while any of its stages has a failed `error` check, and leaves the current release
+as it was. Run `bbp paper` after `publish`: `numbers.json` and the workflow figure count its checks too.
 
 ## Docker and the database
 

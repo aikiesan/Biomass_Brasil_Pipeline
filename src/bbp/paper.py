@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 import bbp
-from bbp.checks import CheckLog
+from bbp.checks import CheckLog, check_totals, paper_stages, read_check_logs, summarise
 from bbp.config import Config
 from bbp.harmonise import in_mismatch
 from bbp.inventory import national_n1
@@ -388,17 +388,15 @@ def numbers(cfg: Config, t: dict[str, pd.DataFrame], years: list[int]) -> dict:
 
 
 def validation_numbers(cfg: Config) -> dict:
-    """Invariant checks of the run: counts per stage, and the second-crop national comparison."""
-    out: dict[str, Any] = {"checks": {}}
-    for p in sorted((cfg.data_dir / "logs").glob("checks_*.json")):
-        data = json.loads(p.read_text(encoding="utf-8"))
-        if data["stage"] in ("paper", "figures", "publish", "sanitation"):  # sanitation is not in the paper
-            continue
-        cs = data["checks"]
-        out["checks"][data["stage"]] = {"total": len(cs), "passed": sum(c["passed"] for c in cs),
-                                        "failed": sum(not c["passed"] and c["severity"] == "error" for c in cs),
-                                        "warnings": sum(not c["passed"] and c["severity"] == "warn" for c in cs)}
-        if data["stage"] == "second_crop":
+    """Invariant checks of the run: counts per stage of the paper and their totals, and the second-crop national
+    comparison. Run it after `publish`, whose checks are counted too."""
+    logs = read_check_logs(cfg.data_dir / "logs")
+    out: dict[str, Any] = {"checks": {}, "check_totals": check_totals(logs)}
+    for stage in paper_stages(logs):
+        cs = logs[stage]
+        s = summarise(cs)
+        out["checks"][stage] = {**s, "failed": len(s["failed"]), "warnings": len(s["warnings"])}
+        if stage == "second_crop":
             sc = {c["name"]: c["value"] for c in cs if c["name"].endswith("_vs_mapbiomas_series")
                   and isinstance(c["value"], (int, float))}
             years = [int(n.split("_")[-4]) for n in sc]
