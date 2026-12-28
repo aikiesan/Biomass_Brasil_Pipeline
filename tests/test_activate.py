@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 import bbp.load
+from bbp import cli
 from bbp.config import load_config
 from bbp.load import collect
 
@@ -54,6 +55,29 @@ def test_a_crop_area_table_without_flags_still_loads(cfg):
     assert collect(cfg)["crop_area"]["geocode"].tolist() == [1]
 
 
+@pytest.mark.parametrize("args, code, calls", [
+    (["--url", LOCAL], 0, 1),
+    (["--url", PROD], 2, 0),                                               # not local: --yes is required
+    (["--url", PROD, "--yes"], 0, 1),
+    (["--url", LOCAL, "--target", "prod"], 2, 0),
+])
+def test_activate_command_guard(tmp_path, monkeypatch, args, code, calls):
+    seen = []
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(bbp.load, "activate", lambda url, rid, schema: seen.append((url, rid, schema)))
+    assert cli.main(["activate", "7", *args]) == code
+    assert len(seen) == calls and all(s[1:] == (7, "bbp") for s in seen)
+
+
+def test_activate_command_reports_an_unknown_release(tmp_path, monkeypatch):
+    def unknown(url, rid, schema):
+        raise ValueError(f"no release {rid}")
+
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(bbp.load, "activate", unknown)
+    assert cli.main(["activate", "99", "--url", LOCAL]) == 1
+
+
 @pytest.fixture
 def db(cfg):
     import psycopg
@@ -62,6 +86,40 @@ def db(cfg):
         conn.execute("DROP SCHEMA IF EXISTS bbp_act_test CASCADE")
         yield conn
         conn.execute("DROP SCHEMA IF EXISTS bbp_act_test CASCADE")
+
+
+@pytest.mark.skipif(not URL, reason="set BBP_TEST_DATABASE_URL to run the PostGIS integration test")
+def test_activate_restores_an_earlier_release(cfg, db):
+    from bbp.load import activate, load, status
+
+    def shown():
+        return db.execute("SELECT release_id, a_obs_ha FROM bbp_act_test.v_crop_area WHERE geocode = 1").fetchall()
+
+    _crop_area(cfg.data_dir)
+    r1 = load(cfg, URL, label="first")
+    _crop_area(cfg.data_dir, scale=2.0)
+    r2 = load(cfg, URL, label="second")
+    assert shown() == [(r2, 20.0)]
+
+    activate(URL, r1, "bbp_act_test")
+    assert shown() == [(r1, 10.0)]
+    assert status(URL, "bbp_act_test").set_index("release_id")["is_current"].to_dict() == {r1: True, r2: False}
+    assert db.execute("SELECT count(*) FROM bbp_act_test.v_crop_area_all").fetchone()[0] == 4      # nothing deleted
+
+    with pytest.raises(ValueError, match="no release 999"):
+        activate(URL, 999, "bbp_act_test")
+    assert shown() == [(r1, 10.0)]                                         # a refused id changes nothing
+
+    activate(URL, r2, "bbp_act_test")
+    assert shown() == [(r2, 20.0)]
+
+
+@pytest.mark.skipif(not URL, reason="set BBP_TEST_DATABASE_URL to run the PostGIS integration test")
+def test_activate_in_a_database_without_releases(cfg, db):
+    from bbp.load import activate
+
+    with pytest.raises(ValueError, match="no release 1"):
+        activate(URL, 1, "bbp_act_test")
 
 
 @pytest.mark.skipif(not URL, reason="set BBP_TEST_DATABASE_URL to run the PostGIS integration test")

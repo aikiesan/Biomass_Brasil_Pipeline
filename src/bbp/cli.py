@@ -21,6 +21,7 @@
                                       re-export SIDRA tables from the IBGE API, in the web-export layout
     bbp load [--yes] [--dry-run]      load data/processed into PostgreSQL/PostGIS (schema bbp) as a new release
     bbp db-status                     list the releases in the database
+    bbp activate <release_id> [--yes] make an earlier release the current one again (the v_* views follow)
     bbp dump-fixture --out <file.sql> build two synthetic releases and dump deterministic plain SQL for tests
 """
 
@@ -150,6 +151,11 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("db-status", help="list releases in the database")
     st.add_argument("--target", choices=["local", "prod", "pilar2b"], default="local")
     st.add_argument("--url")
+    ac = sub.add_parser("activate", help="make an earlier release in the database the current one")
+    ac.add_argument("release_id", type=int, help="see `bbp db-status`")
+    ac.add_argument("--target", choices=["local", "prod", "pilar2b"], default="local")
+    ac.add_argument("--url", help="libpq URL; overrides --target")
+    ac.add_argument("--yes", action="store_true", help="required for any database that is not local")
     fx = sub.add_parser("dump-fixture", help="build two synthetic releases and dump deterministic plain SQL")
     fx.add_argument("--out", type=Path, required=True, help="output .sql path (only this path is written)")
     fx.add_argument("--target", choices=["local", "prod", "pilar2b"], default="local")
@@ -225,6 +231,20 @@ def main(argv: list[str] | None = None) -> int:
                     log.warning("Dry run only: the real load would be refused.")
             load(cfg, url, label=args.label, keep=args.keep, full_n1=args.full_n1, compact=not args.full,
                  with_geometry=args.with_geometry, simplify=args.simplify, dry_run=args.dry_run)
+            return 0
+        if args.command == "activate":
+            from bbp.load import activate, describe, is_local, resolve_url
+
+            url = resolve_url(cfg, args.url, args.target)
+            if not args.yes and (args.target == "prod" or not is_local(url)):
+                log.error("Refusing to change the current release of %s without --yes (not a local database).",
+                          describe(url))
+                return 2
+            try:
+                activate(url, args.release_id, cfg.section("database").get("schema", "bbp"))
+            except ValueError as exc:
+                log.error("%s", exc)
+                return 1
             return 0
         if args.command == "dump-fixture":
             from bbp.fixture import dump_fixture

@@ -52,6 +52,7 @@ Without Docker the same commands work from the venv (`bbp load` then reads
 
 * One load is one transaction: readers see the old release until the new one is complete.
 * Releases are never overwritten. `--keep N` deletes all but the newest N (cascade).
+* `bbp activate <release_id>` makes an earlier release the current one again (section 3b).
 * Default is compact: rows where a municipality has neither observed nor declared
   area/production for a crop are skipped, except the `crop_area` rows IBGE marks
   `not_available` (`...`), which load with their flag and NULL declared values
@@ -131,6 +132,23 @@ Run this load from the host: the Docker image has no git, so it cannot check the
 is refused. `--dry-run` reports the same problems without loading.
 
 Back up with `pg_dump -n bbp` (or the whole database) from a cron job on the VM.
+
+## 3b. Going back to an earlier release
+
+```bash
+bbp db-status --target prod                 # the releases in the database and which one is current
+bbp activate 6 --target prod --yes          # make release 6 current; --yes for any database that is not local
+```
+
+* It is one transaction that only changes `is_current`. The `bbp.v_*` views follow it, so PILAR-2b shows
+  the restored release without a new deploy. No row is written or deleted, and the newer release can be
+  activated again in the same way.
+* An unknown `release_id` is refused and nothing changes.
+* **Only a release still in the database can be restored.** `bbp load --keep N` deletes all but the newest N,
+  so keep at least 2 (`--keep 1` leaves nothing to go back to). `--keep` counts by age, not by which one is
+  current. After going back, a new load becomes the current release again.
+* **The outlines are not versioned.** `activate` restores the data tables; `bbp.municipality_geom` keeps the
+  outlines of the last load made with `--with-geometry`.
 
 ## 4. Reading from PILAR-2b
 

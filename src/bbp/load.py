@@ -514,6 +514,26 @@ def load(cfg: Config, url: str, *, label: str = "", keep: int = 0, full_n1: bool
     return release_id
 
 
+def activate(url: str, release_id: int, schema: str = "bbp") -> None:
+    """Make `release_id` the current release, in one transaction: the v_* views follow `is_current`.
+
+    Only the data tables are versioned. `municipality_geom` keeps the outlines of the last load with geometry.
+    """
+    import psycopg
+
+    with psycopg.connect(url) as conn, conn.cursor() as cur:
+        cur.execute("SELECT to_regclass(%s)", (f"{schema}.release",))
+        ids: list[int] = []
+        if cur.fetchone()[0] is not None:
+            cur.execute(f"SELECT release_id FROM {schema}.release ORDER BY release_id FOR UPDATE")
+            ids = [r[0] for r in cur.fetchall()]
+        if release_id not in ids:
+            raise ValueError(f"no release {release_id} in {describe(url)} (schema {schema}); there: {ids}. "
+                             "Nothing was changed. `bbp load --keep N` deletes older releases.")
+        cur.execute(f"UPDATE {schema}.release SET is_current = (release_id = %s)", (release_id,))
+    log.info("Release %d is now current in %s", release_id, describe(url))
+
+
 def status(url: str, schema: str = "bbp") -> pd.DataFrame:
     import psycopg
 
