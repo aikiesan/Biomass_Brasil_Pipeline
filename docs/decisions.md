@@ -6,6 +6,9 @@ One line per decision, newest first. Open items are at the end.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-28 | The released data are CC BY-NC 4.0, stated in the manifest and the STAC catalogue; the code stays GPL-3.0 | Same licence as the São Paulo dataset on REDU. The sources keep their own terms |
+| 2026-12-28 | The plants stay in the release, and ANP, CIBiogás, ANEEL and MAPA are credited in the manifest and the STAC catalogue | The records can be published with the source cited. Cut-off dates that were not recorded are said to be so |
+| 2026-12-28 | N1 is called methane potential, not biomethane potential | Its unit is Nm³ CH₄. "Biomethane" stays for plants, the mandate and ANP data |
 | 2026-12-26 | All PAM years (2008–2025) are read from one API export of 2026-12-26; the earlier web exports are no longer read | IBGE corrects years it has already revised: soybean 2021 in Tangará da Serra-MT went from 205,111 to 110,000 ha after our export. No other area or production differs |
 | 2026-12-26 | The national N1 ratio compares only cells with a value in both sources; an AMC with one parent missing in PAM leaves the sums whole | The observed side also held cells where PAM has no value, with a regional yield. The ratio moves by at most 0.006 (2010) and by 0.0003 on average over 2020–2024; no AMC of the 2008–2024 data has a missing parent |
 | 2026-12-26 | Figures say "maize", as the paper does (table keys stay `corn_*`), and each is also written to `data/paper/figures_review` without the cartography credit, project name or release | One word for the crop across text and figures; the journal reviews double-anonymous |

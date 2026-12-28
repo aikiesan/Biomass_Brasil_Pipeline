@@ -4,7 +4,7 @@
 compares the two sources of crop *activity data* used in Brazilian biomass
 inventories — satellite land cover (**MapBiomas**) and official agricultural
 statistics (**IBGE PAM**) — for all 5,571 municipalities, from 2008 onwards,
-and carries the difference through to the theoretical biomethane potential (N1)
+and carries the difference through to the theoretical methane potential (N1)
 of crop residues.
 
 The same ingest also builds the municipal livestock series (**IBGE PPM**:
@@ -207,10 +207,18 @@ Out (other CP2b work): the N2–N4 availability cascade, logistics and hubs
 
 ## Credits and licence
 
-MapBiomas data © Projeto MapBiomas, used under CC-BY 4.0 — cite the collection
-and the second-crop layer as indicated on mapbiomas.org. IBGE data are public.
-Conversion factors from the CP2b canonical parameter set.
+* **Code:** GPL-3.0 (see `LICENSE`). Cite via `CITATION.cff`.
+* **Released data** (the folder `bbp run publish` writes):
+  [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The manifest and the STAC catalogue state it.
+
+The data licence covers the compilation and its derived values. The sources keep their own terms:
+
+* **MapBiomas** © Projeto MapBiomas, CC BY 4.0. Cite the collection and the second-crop layer as indicated on
+  mapbiomas.org.
+* **IBGE** (PAM, PPM, municipal mesh) and **Ministério das Cidades** (SNIS, SINISA): cite the source.
+* **Plants:** ANP (ethanol, biodiesel, biomethane), CIBiogás (BiogasMap), ANEEL (SIGA) and MAPA (SIF
+  slaughterhouses). The last three came through the MapBiomas infrastructure layers. Most cut-off dates were not
+  recorded.
+* **CP2b:** conversion factors of the canonical parameter set.
 
 Funding: FAPESP 2024/01112-1 (CP2b) and 2025/08745-2.
-
-Code licensed under **GPL-3.0** (see `LICENSE`). Cite via `CITATION.cff`.

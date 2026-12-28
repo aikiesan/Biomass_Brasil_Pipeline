@@ -52,5 +52,21 @@ def test_catalogue_describes_every_release_file(tmp_path, monkeypatch):
     assert items["bbp_municipal_2024"].datetime.year == 2024
 
 
+def test_a_manifest_asset_of_the_wrong_size_is_found(tmp_path, monkeypatch):
+    monkeypatch.setenv("BBP_DATA_DIR", str(tmp_path))
+    rel, manifest = _release(tmp_path)
+    save = pystac.Catalog.save
+
+    def then_change(self, *a, **k):
+        save(self, *a, **k)
+        with open(rel / "manifest.json", "a", encoding="utf-8") as fh:
+            fh.write(" ")
+
+    monkeypatch.setattr(pystac.Catalog, "save", then_change)
+    ck = CheckLog("publish")
+    write_catalog(load_config(), rel, manifest, ck)
+    assert [c.name for c in ck.failures] == ["stac_asset_sizes"]
+
+
 def test_multihash_prefix():
     assert multihash_sha256("ab" * 32) == "1220" + "ab" * 32
