@@ -31,7 +31,7 @@ inputs:
   # landsat_valid_obs_<year>.csv exported by docs/gee/landsat_valid_observations.js: H2 cloud proxy
   landsat_valid_obs_dir: "00_Primary_Data_Sources_PILAR2b/07_MapBiomas/Landsat_Valid_Obs"
   # National series exported from the MapBiomas platform; used only as an invariant check
-  second_crop_national_csv: "00_Primary_Data_Sources_PILAR2b/11_Analises_Complementares/Milho2_Serasa/Série temporal de Agricultura • Uso agrícola - Segunda safra por classe • 2000 - 2024.csv"
+  second_crop_national_csv: "00_Primary_Data_Sources_PILAR2b/07_MapBiomas/Segunda_Safra_Serie_Nacional/Série temporal de Agricultura • Uso agrícola - Segunda safra por classe • 2000 - 2024.csv"
 
 # -----------------------------------------------------------------------------
 # IBGE SIDRA tables (PAM = crops, PPM = livestock), municipal level.

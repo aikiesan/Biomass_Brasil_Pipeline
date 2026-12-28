@@ -1,4 +1,4 @@
-"""Theoretical biomethane potential (N1) from crop residues, for both activity-data sources.
+"""Theoretical methane potential (N1) from crop residues, for both activity-data sources.
 
     N1 [Nm³ CH4/yr] = P × g × TS × VS/TS × BMP
 
