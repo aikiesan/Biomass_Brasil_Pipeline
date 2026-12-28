@@ -226,8 +226,8 @@ analyse:
   years: null
   crops: null
   min_observations: 200
-  # predictors left out of a crop's model, e.g. {corn_2nd: [border_share_1km]}
-  without_predictors: {}
+  # predictors left out of a crop's model. Mapped second-season corn is also in the response of its own model
+  without_predictors: {corn_2nd: [maize2_area_share]}
 
 inventory:
   # Yield fallback when a municipality has observed area but no declared area

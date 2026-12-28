@@ -156,9 +156,16 @@ years (2020–2024), where both sources report the crop.
 Predictors (`processed/predictors.parquet`), municipality × year:
 
 * log municipal area; dominant biome; share of the municipality under crops
-  (MapBiomas classes 20, 35, 39, 40, 41, 46, 47, 48, 62); double-crop intensity
-  (observed second-season corn / observed soybean, log1p, capped at 10);
+  (MapBiomas classes 20, 35, 39, 40, 41, 46, 47, 48, 62);
   new-municipality flag.
+* **Second-season maize, share of municipality** (`maize2_area_share`, the
+  double-cropping predictor): mapped second-season maize (`crop_area`) /
+  municipal area, same municipality and year, with no logarithm or cap. It is 0
+  where the second-crop layer covers the year and maps no maize, and missing for
+  a year the layer does not cover. `bbp run analyse` calculates it. The model of
+  second-season corn leaves it out, because that area is also in its response.
+  `predictors.parquet` keeps `double_crop_intensity` (mapped second-season corn /
+  mapped soybean) to choose example municipalities; the models no longer use it.
 * **Irrigated share**: MapBiomas Col. 11 irrigation systems (center pivot and
   other systems, municipal statistics) / crop area.
 * **Border share** (`bbp border-share`): share of the crop's observed area
@@ -188,7 +195,8 @@ Models (`bbp run analyse`, fixed seed):
   clustered by region (recorded in `h2_model_fit.model`).
 * **Random forest** (300 trees, min. 5 per leaf): R² in 5-fold cross-validation
   grouped by intermediate region (no region in both train and test) and
-  permutation importance on the held-out folds.
+  permutation importance on the held-out folds. A negative R² means that the
+  forest predicts unseen regions worse than the mean of the response would.
 * **Moran's I** of the mixed-model residuals averaged per municipality, queen
   contiguity, row-standardised, 999 permutations.
 
@@ -260,7 +268,9 @@ file (`plants.facilities_csv`) is used when it is on disk. MAPA SIF rows carry n
   counts once). Pixel area is geodesic (WGS84, per row). Each pixel belongs to the municipality whose polygon
   holds its centre (the label grid of `bbp border-share`).
 * **Pairs** (crop → family): sugarcane → sugarcane mill, second-season corn → corn ethanol, soybean → biodiesel,
-  all crops → biogas, all crops → biomethane. Only operating plants count.
+  all crops → biogas, all crops → biomethane. Only operating plants count. A pair measures proximity to existing
+  industry. Biodiesel and maize-ethanol plants process the grain; the pair does not mean that they use the straw
+  or stover.
 * **Distance** is the straight-line distance from each pixel centre to the nearest plant of the family: a great
   circle on the mean Earth sphere (R = 6371.0088 km), found with a KD tree on unit vectors. It differs from the
   WGS84 geodesic by < 0.6 % (< 200 m at 30 km; checked on random pairs), whereas a planar distance in SIRGAS 2000 /

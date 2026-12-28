@@ -761,6 +761,7 @@ def stage_analyse(cfg: Config, ck: CheckLog) -> None:
 
     units = _read(cfg, "processed", "unit_ratios_municipality.parquet")
     pred = _read(cfg, "processed", "predictors.parquet")
+    pred["maize2_area_share"] = an.maize2_area_share(_read(cfg, "processed", "crop_area.parquet"), pred)
     border_p = cfg.data_dir / "interim" / "border_share_municipal.parquet"
     border = pd.read_parquet(border_p) if border_p.exists() else None
     spec = cfg.section("analyse")

@@ -1542,7 +1542,8 @@ def fig07_h2_variance(cfg: Config, ck: CheckLog, data: _Data, host=None):
 # Fig 8 — H2 standardised effects
 # ---------------------------------------------------------------------------
 SHORT_PREDICTOR = {"log_mun_area_ha": "Municipal area\n(log)", "crop_share": "Crop share\nof municipality",
-                   "log_double_crop": "Double cropping\n(log)", "irrigated_share": "Irrigated\nshare",
+                   "maize2_area_share": "Second-season maize,\nshare of municipality",
+                   "irrigated_share": "Irrigated\nshare",
                    "border_share_1km": "Crop within 1 km\nof a border", "log_landsat_valid_obs": "Clear Landsat\nobs. (log)"}
 
 
@@ -2016,7 +2017,8 @@ def _explore(name: str, **kw):
 
 
 H2_REQUIRED = ["border_share_1km"]     # coverage rasters 2020–2024
-HEAT_PREDICTOR = {"log_mun_area_ha": "Municipal\narea", "crop_share": "Crop\nshare", "log_double_crop": "Double\ncropping",
+HEAT_PREDICTOR = {"log_mun_area_ha": "Municipal\narea", "crop_share": "Crop\nshare",
+                  "maize2_area_share": "Second-season\nmaize share",
                   "irrigated_share": "Irrigated\nshare", "border_share_1km": "Near a\nborder",
                   "log_landsat_valid_obs": "Clear\nLandsat obs."}
 

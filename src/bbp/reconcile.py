@@ -219,7 +219,8 @@ def predictors(area: pd.DataFrame, attrs: pd.DataFrame, mapbiomas: pd.DataFrame,
     - log municipal area
     - dominant biome (largest MapBiomas area share)
     - agricultural share of the municipality (MapBiomas classes of the crop group)
-    - double-cropping intensity: observed second-season corn / observed soybean
+    - double-cropping intensity: observed second-season corn / observed soybean (chooses example municipalities;
+      the models use `analyse.maize2_area_share` instead)
     - created_after_start (new municipality) flag
     - irrigated area and its share of the crop area (MapBiomas irrigation systems), when given
     - border share: crop area within 1 and 2 km of the municipal boundary / crop area

@@ -124,10 +124,10 @@ plants:
 # -----------------------------------------------------------------------------
 # H2 models. The crop-level border share of October 2026 was not kept, only the share of all mapped crops (in
 # predictors.parquet), so that one is used for each crop. Second-season corn had no crop-level share and was
-# modelled without it in October; it still is.
+# modelled without it in October; it still is. Its model also leaves out its own mapped area (maize2_area_share).
 # -----------------------------------------------------------------------------
 analyse:
-  without_predictors: {corn_2nd: [border_share_1km]}
+  without_predictors: {corn_2nd: [border_share_1km, maize2_area_share]}
 
 # -----------------------------------------------------------------------------
 # `bbp import-tables`: tables of the October 2026 run that need the Collection 11 coverage rasters, the
