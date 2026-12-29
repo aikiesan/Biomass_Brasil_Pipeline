@@ -24,6 +24,7 @@ import pandas as pd
 import bbp
 from bbp.checks import CheckFailed, CheckLog, check_totals, read_check_logs, summarise
 from bbp.config import Config
+from bbp.credits import DATA_LICENSE, release_credits
 from bbp.imports import imported
 from bbp.monitor import is_sif_mask
 from bbp.release import current_manifest_path
@@ -154,14 +155,17 @@ def _rename(src: Path, dst: Path, attempts: int = 5) -> None:
 def _promote(rel: Path, final: Path, current: Path) -> None:
     """Move the finished folder into place, then name it as the current release."""
     partial = current.with_suffix(".json.tmp")
-    shutil.copyfile(rel / "manifest.json", partial)
-    if final.exists():                                     # a run killed before it was named current: keep it aside
-        aside = final.with_name(f"set_aside_{final.name}_{dt.datetime.now():%H%M%S}")
-        _rename(final, aside)
-        log.warning("%s was never made the current release; moved to %s", final.name, aside.name)
-    _rename(rel, final)
-    # last, so data/release/manifest.json only ever names a release that was written completely
-    partial.replace(current)
+    try:
+        shutil.copyfile(rel / "manifest.json", partial)
+        if final.exists():                                 # a run killed before it was named current: keep it aside
+            aside = final.with_name(f"set_aside_{final.name}_{dt.datetime.now():%H%M%S}")
+            _rename(final, aside)
+            log.warning("%s was never made the current release; moved to %s", final.name, aside.name)
+        _rename(rel, final)
+        # last, so data/release/manifest.json only ever names a release that was written completely
+        partial.replace(current)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _build(cfg: Config, ck: CheckLog, rel: Path, logs: dict[str, list[dict]]) -> None:
@@ -203,15 +207,8 @@ def _build(cfg: Config, ck: CheckLog, rel: Path, logs: dict[str, list[dict]]) ->
                    for p in _inputs(cfg)},
         "outputs": files,
         **_manifest_checks(cfg, ck, logs),
-        "credits": {
-            "MapBiomas": "Projeto MapBiomas — Collection 11 of the annual land use and land cover maps of Brazil and the "
-                         "second-crop (beta) layer, accessed via mapbiomas.org.",
-            "IBGE": "IBGE — Produção Agrícola Municipal (PAM), SIDRA tables 5457, 839, 1612, 1613; Pesquisa da Pecuária Municipal (PPM), tables 3939, 74, 94, 3940; Malha Municipal 2025.",
-            "CP2b": "Conversion factors from the CP2b canonical parameter set (FAPESP 2024/01112-1).",
-            "Ministério das Cidades": "SNIS — Sistema Nacional de Informações sobre Saneamento, série histórica "
-                                      "(Consolidado por Município), 2008–2022; SINISA — Sistema Nacional de "
-                                      "Informações em Saneamento Básico, waste and sewage modules, 2023–2024.",
-        },
+        "license": DATA_LICENSE,
+        "credits": release_credits(cfg, [f.removesuffix(".csv.gz") for f in files]),
     }
     from bbp.stac import write_catalog
 

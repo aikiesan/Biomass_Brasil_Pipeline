@@ -287,6 +287,59 @@ def test_stac_records_the_final_manifest(pub):
     assert sha256(rel / "manifest.json") == sha256(pub.data_dir / "release" / "manifest.json")
 
 
+def test_a_release_with_plants_credits_their_sources(pub):
+    import pystac
+
+    pd.DataFrame({"plant_id": ["biog0001"], "family": ["biogas"], "source": ["x"], "name": [None]}).to_parquet(
+        pub.out("processed", "plants.parquet"))
+    pd.DataFrame({"pair": ["a"]}).to_parquet(pub.out("processed", "reach_scale.parquet"))
+    rel = publish(pub, CheckLog("publish"))
+    credits = json.loads((rel / "manifest.json").read_text(encoding="utf-8"))["credits"]
+    sources = {"ANP", "CIBiogás", "ANEEL", "MAPA"}
+    assert sources <= set(credits)
+    assert all("MapBiomas infrastructure layers" in credits[k] for k in sources - {"ANP"})
+    assert "biodiesel plants (Painel Dinâmico), cut-off date not recorded" in credits["ANP"]
+    assert "biomethane open data, cut-off 08/2026" in credits["ANP"]
+
+    cat = pystac.Catalog.from_file(str(rel / "catalog.json"))
+    given = {i.id: {p.description for p in i.common_metadata.providers or []} for i in cat.get_items(recursive=True)}
+    want = {credits[k] for k in sources}
+    assert want <= given["plants"] and want <= given["reach_scale"] and not given["rank_shift"]
+    assert want <= {p.description for p in next(cat.get_children()).providers}
+
+
+def test_a_release_without_plants_names_no_plant_source(pub):
+    rel = publish(pub, CheckLog("publish"))
+    assert not {"ANP", "CIBiogás", "ANEEL", "MAPA"} & set(
+        json.loads((rel / "manifest.json").read_text(encoding="utf-8"))["credits"])
+
+
+def test_manifest_and_catalogue_state_one_licence(pub):
+    import pystac
+
+    rel = publish(pub, CheckLog("publish"))
+    licence = json.loads((rel / "manifest.json").read_text(encoding="utf-8"))["license"]
+    col = next(pystac.Catalog.from_file(str(rel / "catalog.json")).get_children())
+    assert licence["id"] == col.license == "CC-BY-NC-4.0"
+    assert licence["url"] == col.get_single_link("license").href == "https://creativecommons.org/licenses/by-nc/4.0/"
+
+
+@pytest.mark.parametrize("profile", [None, "paper"])
+def test_no_input_path_names_a_private_partner(profile):
+    """`publish` writes the configuration and every input path into the public manifest."""
+    assert "serasa" not in json.dumps(load_config(profile=profile).raw, default=str).lower()
+
+
+def test_a_failed_promotion_leaves_no_partial_manifest(pub, monkeypatch):
+    def crash(*a, **k):
+        raise PermissionError("held by another program")
+
+    monkeypatch.setattr("bbp.publish._rename", crash)
+    with pytest.raises(PermissionError):
+        publish(pub, CheckLog("publish"))
+    assert list((pub.data_dir / "release").iterdir()) == []
+
+
 @pytest.mark.parametrize("where", ["bbp.publish._municipal_layer", "bbp.stac.write_catalog", "bbp.publish._promote"])
 def test_a_crash_does_not_block_a_same_day_rerun(pub, monkeypatch, where):
     _manifest(pub.data_dir, "f" * 40)
