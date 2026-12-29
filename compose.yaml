@@ -32,7 +32,7 @@ services:
       context: .
       args:
         GIT_COMMIT: ${GIT_COMMIT:-}
-    image: bbp:0.1.0
+    image: bbp:1.0.0
     depends_on:
       db:
         condition: service_healthy
@@ -54,7 +54,7 @@ services:
   #   docker compose run --rm bbp-pilar2b load --target pilar2b --label "..."
   # Needs BBP_PILAR2B_DATABASE_URL in .env and the NewLook stack's db running.
   bbp-pilar2b:
-    image: bbp:0.1.0
+    image: bbp:1.0.0
     profiles: ["pilar2b"]
     environment:
       BBP_PILAR2B_DATABASE_URL: ${BBP_PILAR2B_DATABASE_URL:-}

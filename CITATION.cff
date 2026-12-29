@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "Biomass Brasil Pipeline (bbp): open reconciliation of satellite land cover and agricultural statistics for municipal methane potential in Brazil"
-version: 0.1.0
+version: 1.0.0
 license: GPL-3.0-or-later
 repository-code: "https://github.com/aikiesan/Biomass_Brasil_Pipeline"
 authors:
