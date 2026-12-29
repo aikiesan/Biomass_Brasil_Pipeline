@@ -114,7 +114,8 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             "region (random intercept) and left unexplained, and Moran's I of the residuals (queen "
             "contiguity; * p < 0.05). Right: standardised effect of each predictor, change in ln(A_obs/A_dec) per "
             "standard deviation, in the colours of Fig 5 (blue: the satellite sees more; ochre: less); faded and "
-            "light: the 95 % confidence interval crosses zero; —: predictor not in the model.",
+            "light: the 95 % confidence interval crosses zero; —: predictor not in the model. Second-season maize "
+            "share: mapped second-season maize over the area of the municipality.",
         "source_vs_factors":
             f"Which matters more for municipal N₁: the area source or the conversion factors? (H3), mean "
             f"{s0}–{s1}. Dots: how much municipal N₁ changes when observed area replaces declared area "
@@ -125,12 +126,12 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
         "distance_to_plants":
             f"Crops within reach of existing plants, MapBiomas Collection 11 {year}, 30 m pixels (second-season "
             "maize: second-crop layer). (a) Share of each crop's area by straight-line (great-circle) distance to "
-            "the nearest operating plant that uses it, with the share within 30 km, the median distance and the "
+            "the nearest operating plant of the paired industry, with the share within 30 km, the median distance and the "
             "crop area. (b) The share within 30 km per municipality, one map per crop–plant pair; dots: "
             "operating plants. Road distances are longer. The same share read at three supports: Fig S10; the "
             "plants by register: Fig S11.",
         "plants_by_register":
-            f"The plants by family and register, over the crops they draw on (MapBiomas Collection 11 {year}); "
+            f"The plants by family and register, over the crops they are paired with (MapBiomas Collection 11 {year}); "
             "marker area proportional to capacity; open markers: construction, expansion or inactive.",
         "maup_access":
             f"The same question read at three supports (MAUP): share of each crop's area within 30 km of a "
@@ -189,7 +190,7 @@ def captions(cfg: Config, nums: dict, facts: dict | None = None) -> dict[str, st
             f"at {yld} t/ha, (b) cane area within each radius, (c) cane within 30 km over the cane the mill "
             "needs, by crushing class, (d) share of the cane area by the number of mills within 30 km.",
         "regions_within_reach":
-            "Share of each crop's area within reach of the plants that use it, per intermediate region.",
+            "Share of each crop's area within reach of the paired industry, per intermediate region.",
         "region_typology":
             "Typology of the intermediate regions in full: (a) types, (b) share of all crops within 30 km of a "
             "biogas plant, (c) N₁ against that share, priority regions numbered and listed.",

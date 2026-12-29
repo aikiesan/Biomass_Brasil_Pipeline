@@ -35,7 +35,7 @@ log = logging.getLogger("bbp")
 
 FAMILIES = {             # family: (label, residue link)
     "sugarcane_mill": ("Sugarcane mill (sugar/ethanol)", "field + processing"),
-    "corn_ethanol": ("Corn ethanol plant", "field + processing"),
+    "corn_ethanol": ("Corn ethanol plant", "processing"),
     "biodiesel": ("Biodiesel plant", "processing"),
     "biogas": ("Biogas plant", "processing"),
     "biomethane": ("Biomethane plant (ANP)", "processing"),

@@ -6,6 +6,8 @@ One line per decision, newest first. Open items are at the end.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-28 | In the H2 models, double cropping is mapped second-season maize over municipal area (`maize2_area_share`), not over mapped soybean; the model of second-season corn leaves it out | Mapped soybean is also in the response of the soybean model, so the two were related by construction: the effect was −0.56 per standard deviation, and with municipal area below the line it is +0.06 |
+| 2026-12-28 | Soybean is paired with biodiesel and second-season maize with maize ethanol as proximity to existing industry; `residue_link` of the maize-ethanol plants is `processing` | A pair measures proximity to existing industry. Biodiesel and maize-ethanol plants process the grain; the pair does not mean that they use the straw or stover. |
 | 2026-12-28 | The released data are CC BY-NC 4.0, stated in the manifest and the STAC catalogue; the code stays GPL-3.0 | Same licence as the São Paulo dataset on REDU. The sources keep their own terms |
 | 2026-12-28 | The plants stay in the release, and ANP, CIBiogás, ANEEL and MAPA are credited in the manifest and the STAC catalogue | The records can be published with the source cited. Cut-off dates that were not recorded are said to be so |
 | 2026-12-28 | N1 is called methane potential, not biomethane potential | Its unit is Nm³ CH₄. "Biomethane" stays for plants, the mandate and ANP data |

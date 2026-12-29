@@ -1435,10 +1435,10 @@ REACH_MIN_HA = 500.0                    # municipalities with less of the crop: 
 
 
 def reach_result(ctx: Ctx, host=None):
-    """Paper Fig 7. (a) share of each crop's area by straight-line distance to the nearest operating plant that uses
-    it (0–150 km), each curve labelled with its share at 30 km and its median distance. Bottom: the same share at
-    30 km per municipality, one map per pair, with the plants as dots. The share classes are a grey ramp: the
-    colour of a line or map is kept for the crop."""
+    """Paper Fig 7. (a) share of each crop's area by straight-line distance to the nearest operating plant of
+    the paired industry (0–150 km), each curve labelled with its share at 30 km and its median distance. Bottom:
+    the same share at 30 km per municipality, one map per pair, with the plants as dots. The share classes are a
+    grey ramp: the colour of a line or map is kept for the crop."""
     from bbp.figures import nice_scale
 
     dist, units = ctx.t("distance"), ctx.t("units")
@@ -1477,7 +1477,7 @@ def reach_result(ctx: Ctx, host=None):
     a.set_ylim(0, 1.0)
     a.set_xticks([0, 30, 50, 100, 150])
     a.yaxis.set_major_formatter(lambda v, _: f"{100 * v:.0f} %")
-    a.set_xlabel("Straight-line distance to the nearest operating plant that uses the crop (km)")
+    a.set_xlabel("Straight-line distance to the nearest operating plant of the paired industry (km)")
     a.set_ylabel("Share of the crop area\nwithin the distance")
     axis_style(a)
     a.grid(color=fs.FAINT, lw=0.4)

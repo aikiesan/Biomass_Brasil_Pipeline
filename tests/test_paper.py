@@ -50,7 +50,7 @@ def _write_run(data_dir, cfg):
                                         [0.1, 0.25], 0.0)
     n1 = n1_table(area, attrs, {c: cfg.crops[c] for c in CROPS}, cfg.factors, ["rgint", "uf", "nation"])
     crops_obs = [c for c, s in CROPS.items() if s != "none"]
-    terms = ["Intercept", "C(year)[T.2021]", "log_mun_area_ha", "crop_share", "log_double_crop",
+    terms = ["Intercept", "C(year)[T.2021]", "log_mun_area_ha", "crop_share", "maize2_area_share",
              "irrigated_share", "C(dominant_biome)[T.Cerrado]"]
     coefs = pd.DataFrame([{"term": t, "estimate": 0.1, "std_error": 0.02, "p_value": 0.01, "ci_low": 0.06,
                            "ci_high": 0.14, "crop": c} for c in crops_obs for t in terms])

@@ -140,7 +140,7 @@ Unicamp VM (SSH tunnel) and the read-only role.
 | `trend_by_magnitude` | scale × crop × size of change | direction agreement and share of the area by bin of mean \|Δlog\| |
 | `landcover_change` | municipality | change in the share of natural vegetation, pasture, mosaic of uses, other crops and forest plantation between the windows (pp, MapBiomas) |
 | `trend_landcover` | crop × cover × quantile | Spearman ρ between the trend gap (Δlog map − Δlog PAM) and the cover change; median gap and direction agreement per quantile of the change |
-| `predictors` | municipality × year | municipal area, dominant biome, crop share, double-crop intensity, new-municipality flag |
+| `predictors` | municipality × year | municipal area, dominant biome, crop share, double-crop intensity (not used by the H2 models, which take second-season maize as a share of the municipality from `crop_area`), new-municipality flag |
 | `n1_municipal` | municipality × year × crop × variant | N1 (Nm³ CH₄/yr) at ref/min/max and one-at-a-time bounds |
 | `source_vs_factor_effect` | crop × year | \|ln(N1_obs/N1_dec)\| vs ln(N1_max/N1_min) and per-factor widths |
 | `rank_shift` | year | Spearman ρ and top-decile turnover of the municipal N1 ranking |

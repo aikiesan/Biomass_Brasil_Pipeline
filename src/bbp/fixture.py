@@ -139,7 +139,7 @@ def _synthetic_plants(attrs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
             "family": "corn_ethanol", "subtype": "Etanol Milho Full", "name": "Etanol Milho Sintético B",
             "uf": "SP", "municipality": "SynthMun 01", "status": "Construção", "operating": False,
             "status_reason": "ANP status: Construção", "lon": -48.35, "lat": -21.75, "capacity": 5.0e5,
-            "capacity_unit": "t corn/year", "capacity_note": "synthetic", "residue_link": "field + processing",
+            "capacity_unit": "t corn/year", "capacity_note": "synthetic", "residue_link": "processing",
             "source": "ANP ethanol plants", "cutoff": "2026-08", "located": "point",
             "municipality_match": True, "geocode": int(attrs["geocode"].iloc[1]), "cd_rgint": 3501,
             "nm_rgint": "Campinas",

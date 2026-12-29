@@ -40,7 +40,8 @@ SCALE_LABELS = {"municipality": "Municipality", "amc": "AMC", "rgint": "Intermed
 AGREEMENT_COLS = ["n_units", "ratio_total", "median_log_ratio", "share_within_10pct", "share_within_25pct",
                   "area_share_within_25pct", "rel_abs_error", "lin_ccc", "spearman_rho"]
 PREDICTOR_LABELS = {"log_mun_area_ha": "Municipal area (log)", "crop_share": "Crop share of municipality",
-                    "log_double_crop": "Double cropping (log)", "irrigated_share": "Irrigated share",
+                    "maize2_area_share": "Second-season maize, share of municipality",
+                    "irrigated_share": "Irrigated share",
                     "border_share_1km": "Crop within 1 km of border", "log_landsat_valid_obs": "Clear Landsat obs. (log)",
                     "dominant_biome": "Biome", "year": "Year", "new_municipality": "New municipality"}
 PROCESSED = ["agreement_by_scale", "unit_ratios_nation", "municipality_attributes", "n1_municipal",
@@ -481,7 +482,8 @@ def build(cfg: Config, ck: CheckLog) -> Path:
         write_table(t3, tables, "table3_h2_models",
                     "Table 3. Why the sources diverge (H2): mixed model, random forest and Moran's I per crop.",
                     "Response: municipal ln(A_obs / A_dec). R² marginal/conditional after Nakagawa & Schielzeth; "
-                    "rf_r2_grouped_cv: out-of-region R² (folds grouped by intermediate region); Moran's I of the "
+                    "rf_r2_grouped_cv: out-of-region R² (folds grouped by intermediate region; below 0: unseen regions "
+                    "are predicted worse than by the mean of the response); Moran's I of the "
                     "mixed-model residuals (queen contiguity, permutation p-value).")
         if "h2_mixed_effects" in t:
             write_table(table_coefficients(t["h2_mixed_effects"], crops), tables, "table3b_h2_coefficients",

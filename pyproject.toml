@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bbp"
-version = "0.1.0"
+version = "1.0.0"
 description = "Biomass Brasil Pipeline: open, annually updatable reconciliation of satellite land cover (MapBiomas) and agricultural statistics (IBGE PAM) for municipal crop-residue methane potential in Brazil."
 readme = "README.md"
 license = { file = "LICENSE" }

@@ -4,9 +4,9 @@ Response: the municipal log-ratio ln(A_obs / A_dec) of each crop (reconcile stag
 reference years, over the municipalities where both sources report the crop.
 
 Predictors (predictors.parquet, plus the crop-specific border share when available):
-log municipal area, crop share, double-crop intensity, irrigated share, share of the crop
-within 1 km of a municipal border, clear Landsat observations, dominant biome, year,
-new-municipality flag.
+log municipal area, crop share, mapped second-season maize as a share of the municipal area
+(`maize2_area_share`, from crop_area), irrigated share, share of the crop within 1 km of a
+municipal border, clear Landsat observations, dominant biome, year, new-municipality flag.
 
 Three complementary views, all with fixed seeds:
 
@@ -28,10 +28,21 @@ import pandas as pd
 
 log = logging.getLogger("bbp")
 
-NUMERIC = ["log_mun_area_ha", "crop_share", "log_double_crop", "irrigated_share", "border_share_1km",
+NUMERIC = ["log_mun_area_ha", "crop_share", "maize2_area_share", "irrigated_share", "border_share_1km",
            "log_landsat_valid_obs"]
 SEED = 20261015
 MIN_LEVEL = 30  # biome levels with fewer municipality-years are pooled as "Other"
+
+
+def maize2_area_share(area: pd.DataFrame, pred: pd.DataFrame) -> pd.Series:
+    """Double cropping: mapped second-season maize (`a_obs_ha` of corn_2nd) / municipal area, same municipality and
+    year, aligned with the rows of `pred`. 0 where the second-crop layer covers the year and maps no maize; missing
+    for a year the layer does not cover."""
+    maize = area[(area["crop"] == "corn_2nd") & area["a_obs_ha"].notna()]
+    ha = maize.groupby(["geocode", "year"])["a_obs_ha"].sum()
+    mapped = pd.Series(ha.reindex(pd.MultiIndex.from_frame(pred[["geocode", "year"]])).to_numpy(), index=pred.index)
+    mapped = mapped.fillna(0.0).where(pred["year"].isin(set(maize["year"])))
+    return mapped / pred["mun_area_ha"]
 
 
 def model_frame(units: pd.DataFrame, pred: pd.DataFrame, border: pd.DataFrame | None, years: list[int],
@@ -46,8 +57,6 @@ def model_frame(units: pd.DataFrame, pred: pd.DataFrame, border: pd.DataFrame | 
         b = border[border["crop"] == crop][["geocode", "year", "border_share_1km"]]
         df = df.drop(columns=["border_share_1km", "border_share_2km"], errors="ignore").merge(
             b, on=["geocode", "year"], how="left")
-    if "double_crop_intensity" in df:
-        df["log_double_crop"] = np.log1p(df["double_crop_intensity"].clip(lower=0, upper=10).fillna(0))
     if "landsat_valid_obs" in df:
         df["log_landsat_valid_obs"] = np.log1p(df["landsat_valid_obs"])
     numeric = [c for c in NUMERIC if c in df and c not in (without or []) and df[c].notna().any()]

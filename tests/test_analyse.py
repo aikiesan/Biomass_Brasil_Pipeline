@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from shapely.geometry import box
 
-from bbp.analyse import mixed_model, model_frame, morans_i, queen_neighbours, random_forest
+from bbp.analyse import maize2_area_share, mixed_model, model_frame, morans_i, queen_neighbours, random_forest
 
 
 def _synthetic(n_mun=300, years=(2022, 2023), seed=1):
@@ -21,7 +21,7 @@ def _synthetic(n_mun=300, years=(2022, 2023), seed=1):
     obs = pd.concat(rows, ignore_index=True)
     units = obs.assign(scale="municipality", unit=obs["geocode"].astype(str), crop="soybean")
     pred = obs.drop(columns="log_ratio").merge(mun, on="geocode").assign(
-        double_crop_intensity=0.2, irrigated_share=0.0, created_after_start=False, uf="MT")
+        maize2_area_share=0.2, irrigated_share=0.0, created_after_start=False, uf="MT")
     return units, pred
 
 
@@ -91,8 +91,43 @@ def test_the_paper_refits_h2_and_leaves_the_border_share_out_of_second_season_co
     from bbp.config import load_config
 
     cfg = load_config(profile="paper")
-    assert cfg.section("analyse")["without_predictors"] == {"corn_2nd": ["border_share_1km"]}
+    assert cfg.section("analyse")["without_predictors"] == {"corn_2nd": ["border_share_1km", "maize2_area_share"]}
     assert cfg.section("analyse")["min_observations"] == 200           # merged over pipeline.yaml, not replaced
     imported = {f for run in cfg.section("imports")["runs"] for f in run["files"]}
     assert "predictors.parquet" in imported
     assert not {f for f in imported if f.startswith("h2_") or f == "checks_analyse.json"}
+
+
+def _maize_case():
+    area = pd.DataFrame([(1, 2023, "corn_2nd", 250.0), (1, 2023, "soybean", 400.0), (2, 2023, "corn_2nd", 0.0),
+                         (3, 2023, "soybean", 90.0), (1, 2024, "corn_2nd", np.nan), (1, 2024, "soybean", 410.0)],
+                        columns=["geocode", "year", "crop", "a_obs_ha"])
+    pred = pd.DataFrame({"geocode": [3, 1, 2, 1], "year": [2023, 2023, 2023, 2024],
+                         "mun_area_ha": [500.0, 1000.0, 2000.0, 1000.0]}, index=[7, 5, 3, 1])
+    return area, pred
+
+
+def test_maize_share_is_mapped_second_season_maize_over_municipal_area():
+    area, pred = _maize_case()
+    share = maize2_area_share(area, pred)
+    assert share.loc[5] == pytest.approx(0.25)                        # 250 ha of 1000 ha
+    assert share.loc[3] == 0 and share.loc[7] == 0                    # year mapped, no maize: 0, row or no row
+    assert np.isnan(share.loc[1])                                     # 2024 not covered by the layer: missing, not 0
+
+
+def test_maize_share_does_not_move_with_mapped_soybean():
+    area, pred = _maize_case()
+    more = area.assign(a_obs_ha=area["a_obs_ha"].where(area["crop"] != "soybean", area["a_obs_ha"] * 3))
+    pd.testing.assert_series_equal(maize2_area_share(area, pred), maize2_area_share(more, pred))
+
+
+@pytest.mark.parametrize("profile", [None, "paper"])
+def test_the_model_of_second_season_corn_leaves_its_own_area_out(profile):
+    from bbp.config import load_config
+
+    without = load_config(profile=profile).section("analyse")["without_predictors"]["corn_2nd"]
+    units, pred = _synthetic()
+    pred["maize2_area_share"] = np.linspace(0, 0.5, len(pred))
+    corn = model_frame(units.assign(crop="corn_2nd"), pred, None, [2022, 2023], "corn_2nd", without)
+    soy = model_frame(units, pred, None, [2022, 2023], "soybean")
+    assert "maize2_area_share" not in corn.attrs["numeric"] and "maize2_area_share" in soy.attrs["numeric"]
